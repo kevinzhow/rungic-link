@@ -1,5 +1,5 @@
-/// The paired phones (docs/123 §1, computer side): id, name, known addresses (LAN addresses and
-/// mesh names, never a mesh IP) and the port the phone last reported. Nothing secret: the
+/// The paired phones (docs/123 §1, computer side): id, name, the one address the person chose
+/// (a LAN phone's last LAN address, or what was typed) and the port the phone last reported. Nothing secret: the
 /// identity's key is in the [SecretStore].
 library;
 
@@ -9,16 +9,57 @@ import 'dart:io';
 import 'connection.dart';
 import 'wire.dart';
 
+/// How the person said to reach the phone (§2): one address and its route. A LAN address is where
+/// the phone was last seen; it follows the phone's adverts. A typed one ([LinkRoute.mesh] or
+/// [LinkRoute.manual]) is used as typed, with its own [port] when one was typed.
 class PhoneAddress {
-  const PhoneAddress(this.host, this.route);
+  const PhoneAddress(this.host, this.route, {this.port});
 
-  factory PhoneAddress.fromJson(Map<String, Object?> json) =>
-      PhoneAddress(json['host'] as String, LinkRoute.values.asNameMap()[json['route']] ?? LinkRoute.manual);
+  factory PhoneAddress.fromJson(Map<String, Object?> json) => PhoneAddress(
+    json['host'] as String,
+    LinkRoute.values.asNameMap()[json['route']] ?? LinkRoute.manual,
+    port: json['port'] as int?,
+  );
 
   final String host;
   final LinkRoute route;
 
-  Map<String, Object?> toJson() => {'host': host, 'route': route.name};
+  /// The port typed with the address; null: the one the phone last reported.
+  final int? port;
+
+  Map<String, Object?> toJson() => {'host': host, 'route': route.name, if (port != null) 'port': port};
+
+  /// What 设置 shows: `局域网 · 192.168.1.207`, `VPN 组网 · 198.51.100.26`.
+  String get shown => host.contains(':') && port != null ? '[$host]:$port' : port != null ? '$host:$port' : host;
+
+  @override
+  bool operator ==(Object other) => other is PhoneAddress && other.host == host && other.route == route && other.port == port;
+
+  @override
+  int get hashCode => Object.hash(host, route, port);
+
+  @override
+  String toString() => '${route.name} $shown';
+}
+
+/// VPN's addresses (VPN): `*.gateway.example` names and 198.51.100.0/24. The range is what the
+/// mesh hands out here (198.51.100.10, .20, .22, .26 on vpn0, 2026-12-22); a mesh with another range
+/// still works, it only reads as a typed address.
+bool _onVpn(String host) {
+  if (host.endsWith('.gateway.example')) return true;
+  final ip = InternetAddress.tryParse(host);
+  return ip != null && ip.type == InternetAddressType.IPv4 && ip.rawAddress[0] == 198 && ip.rawAddress[1] == 51 && ip.rawAddress[2] == 100;
+}
+
+/// What the person typed for the phone (pairing, 设置): `host`, `host:port` or `[v6]:port`; null
+/// when it is not an address.
+PhoneAddress? typedAddress(String text) {
+  final typed = text.trim();
+  if (typed.isEmpty || typed.contains(RegExp(r'[\s/?#@%]'))) return null;
+  final uri = Uri.tryParse('tcp://$typed');
+  if (uri == null || uri.host.isEmpty || uri.path.isNotEmpty || uri.hasQuery) return null;
+  final host = uri.host.startsWith('[') ? uri.host.substring(1, uri.host.length - 1) : uri.host;
+  return PhoneAddress(host, _onVpn(host) ? LinkRoute.mesh : LinkRoute.manual, port: uri.hasPort ? uri.port : null);
 }
 
 class PhoneRecord {
@@ -61,9 +102,15 @@ class PhoneRecord {
     grants: grants ?? this.grants,
   );
 
-  /// With [address] known, most recent first; at most eight.
-  PhoneRecord remember(PhoneAddress address) =>
-      copyWith(addresses: [address, ...addresses.where((a) => a.host != address.host)].take(8).toList());
+  /// The one address the person chose (§2). Older versions also put every LAN address the phone
+  /// was reached on in front of the one stored at pairing (the last), and raced them all; that
+  /// last one is the choice. A phone paired on the LAN keeps its newest LAN address.
+  PhoneRecord chosenOnly() {
+    if (addresses.length <= 1) return this;
+    final paired = addresses.last;
+    final kept = paired.route == LinkRoute.lan ? addresses.firstWhere((a) => a.route == LinkRoute.lan) : paired;
+    return copyWith(addresses: [kept]);
+  }
 
   Map<String, Object?> toJson() => {
     'id': id,
