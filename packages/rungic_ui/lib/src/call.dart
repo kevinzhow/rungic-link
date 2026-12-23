@@ -8,7 +8,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
-import '../rungic_theme.dart';
+import 'rungic_theme.dart';
 import 'feedback.dart';
 import 'icon.dart';
 import 'pressable.dart';

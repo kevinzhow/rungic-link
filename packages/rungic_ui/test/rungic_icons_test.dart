@@ -1,12 +1,12 @@
-// Link draws Rungic's icons from a table (lib/src/ui/rungic/icon_data.dart, made by
+// Link draws Rungic's icons from a table (lib/src/icon_data.dart, made by
 // tool/make_icons.py): it must hold exactly desktop/design/icons/*.svg (and Link's tool/icons).
 
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:rungic_link_desktop/src/ui/rungic/icon.dart';
-import 'package:rungic_link_desktop/src/ui/rungic/icon_data.dart';
+import 'package:rungic_ui/src/icon.dart';
+import 'package:rungic_ui/src/icon_data.dart';
 
 Map<String, String> _bodies(String folder) => {
   for (final f in Directory(folder).listSync().whereType<File>().where((f) => f.path.endsWith('.svg')))

@@ -2,7 +2,8 @@
 /// “设计系统的层级与基础画板”), both looks, in one place. Link cannot import the QML module, so it
 /// mirrors it: change Theme.qml and this file together (test/rungic_theme_test.dart compares them).
 ///
-/// This is the only file in lib/src/ui with colour literals (test/ui_literals_test.dart).
+/// This is the only file in lib/src and Link's lib/src/ui with colour literals
+/// (apps/rungic_link_desktop/test/ui_literals_test.dart).
 ///
 /// Link's own additions, all marked “Link:” below, are for a pointer and a keyboard, which the
 /// phone's QML does not have: a hover fill and the focus ring's geometry as a painted ring.
@@ -181,7 +182,7 @@ class RungicTokens {
   static String? get fontFamily => fontFamilyOverride;
   static List<String>? get fontFallback => fontFallbackOverride;
 
-  /// Link: for offscreen renders, which have no system font (test/screens_test.dart).
+  /// Link: for offscreen renders, which have no system font (apps/rungic_link_desktop/test/screens_test.dart).
   static String? fontFamilyOverride;
   static List<String>? fontFallbackOverride;
   static String monoFamily = 'Menlo';
@@ -373,7 +374,7 @@ class RungicTheme extends InheritedWidget {
 
 /// Charcoal's pack with Rungic's tokens, for the Charcoal widgets Link still uses (the app shell,
 /// text editing, tooltips, the remote desktop's toolbar). What the pack cannot hold is listed in
-/// docs/123 “界面：Rungic 设计系统”; Link's own components (lib/src/ui/rungic/) read
+/// docs/123 “界面：Rungic 设计系统”; Link's own components (lib/src/) read
 /// [RungicTokens] directly.
 CharcoalThemePack rungicCharcoalPack(RungicTokens t) {
   final base = t.dark ? charcoalDarkPack : charcoalLightPack;

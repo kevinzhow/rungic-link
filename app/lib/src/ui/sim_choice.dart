@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
+import 'package:rungic_ui/rungic_ui.dart';
 
 import '../protocol/models.dart';
-import 'rungic/rungic.dart';
 
 /// The phone's default SIM by name when the phone says which it is (`device.status` `sims`,
 /// docs/123 §5.1): 「默认（中国移动）」. A gateway before `sims` does not say, and the choice says

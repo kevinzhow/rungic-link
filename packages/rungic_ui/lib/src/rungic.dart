@@ -1,7 +1,7 @@
 /// Rungic's components for Link (desktop/design/qml mirrored; docs/123 “界面：Rungic 设计系统”).
 library;
 
-export '../rungic_theme.dart';
+export 'rungic_theme.dart';
 export 'buttons.dart';
 export 'call.dart';
 export 'dialpad.dart';

@@ -8,10 +8,10 @@ import 'dart:io';
 import 'package:charcoal_ui/charcoal_ui.dart' show CharcoalTooltip;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:rungic_ui/rungic_ui.dart';
 
 import '../app/android_device.dart';
 import '../app/android_keyboard.dart';
-import 'rungic/rungic.dart';
 
 /// Holds the keyboard for Android's picture: keys go through [keyboard]; characters go to the
 /// Mac's input method (a text input connection open while focused) and its committed text to

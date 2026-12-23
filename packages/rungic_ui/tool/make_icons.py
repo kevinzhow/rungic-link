@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerates lib/src/ui/rungic/icon_data.dart: Rungic's stroke icons (desktop/design/icons, the
+"""Regenerates lib/src/icon_data.dart: Rungic's stroke icons (desktop/design/icons, the
 same files desktop/design/make-icons.py turns into qml/icons.js) and Link's own few in tool/icons
 (the same 24 px grid, 1.7 stroke, round caps and joins). test/rungic_icons_test.dart fails when
 the Dart table and the SVG files differ."""
@@ -17,5 +17,5 @@ for origin, folder in sources:
         body = re.search(r'<svg[^>]*>(.*)</svg>', path.read_text(), re.S).group(1).strip()
         lines.append(f"  '{path.stem}': (origin: '{origin}', body: r'{body}'),")
 lines.append('};')
-(app / 'lib/src/ui/rungic/icon_data.dart').write_text('\n'.join(lines) + '\n')
+(app / 'lib/src/icon_data.dart').write_text('\n'.join(lines) + '\n')
 print(len(lines) - 6, 'icons')

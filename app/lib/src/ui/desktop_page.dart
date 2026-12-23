@@ -5,6 +5,7 @@ import 'package:flutter/material.dart' show MaterialPageRoute;
 import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:remote_surface_kit/remote_surface_kit.dart';
+import 'package:rungic_ui/rungic_ui.dart';
 
 import '../app/android_device.dart';
 import '../app/android_keyboard.dart';
@@ -16,7 +17,6 @@ import '../protocol/streams.dart';
 import '../protocol/wire.dart';
 import 'android_screen.dart';
 import 'app.dart';
-import 'rungic/rungic.dart';
 
 /// The phone's remote desktop (docs/123 §5.4, §7): `desktop.session` gives the RDP login and the
 /// Host certificate's fingerprint, a loopback port carries the RDP bytes over `rl-rdp/1`, and

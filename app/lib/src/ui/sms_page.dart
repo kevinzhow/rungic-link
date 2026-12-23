@@ -2,11 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:rungic_ui/rungic_ui.dart';
 
 import '../app/sms_text.dart';
 import '../protocol/models.dart';
 import 'app.dart';
-import 'rungic/rungic.dart';
 import 'shell.dart';
 import 'sim_choice.dart';
 

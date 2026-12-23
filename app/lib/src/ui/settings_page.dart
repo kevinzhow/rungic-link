@@ -1,13 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import 'package:rungic_ui/rungic_ui.dart';
 
 import '../protocol/connection.dart';
 import '../protocol/phone_link.dart';
 import '../protocol/store.dart';
 import 'app.dart';
 import 'mic_test_page.dart';
-import 'rungic/rungic.dart';
 import 'shell.dart';
 
 /// 设置: the phone on view (a tap opens the phone menu: the other phones, 添加手机), how it is

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:rungic_ui/rungic_ui.dart';
 
 import '../protocol/connection.dart';
 import '../protocol/pairing.dart';
@@ -10,7 +11,6 @@ import '../protocol/phone_link.dart';
 import '../protocol/store.dart';
 import '../protocol/wire.dart';
 import 'app.dart';
-import 'rungic/rungic.dart';
 
 /// Pairing (docs/123 §4): pick the phone (found on the LAN, or by address), compare six digits,
 /// wait for the phone's “一致”. One primary action per step.

@@ -2,11 +2,11 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
+import 'package:rungic_ui/rungic_ui.dart';
 
 import '../app/audio_debug.dart';
 import '../platform/native.dart';
 import 'app.dart';
-import 'rungic/rungic.dart';
 
 /// 设置 › 调试 › 麦克风测试: why the other party may not hear this computer. The permission and the
 /// inputs the system reports, then a capture through the call's own path (the same native

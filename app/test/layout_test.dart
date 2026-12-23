@@ -7,8 +7,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rungic_link_desktop/src/protocol/models.dart';
 import 'package:rungic_link_desktop/src/ui/app.dart';
-import 'package:rungic_link_desktop/src/ui/rungic/rungic.dart';
 import 'package:rungic_link_desktop/src/ui/shell.dart';
+import 'package:rungic_ui/rungic_ui.dart';
 
 import 'support/fake_services.dart';
 

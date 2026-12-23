@@ -1,6 +1,6 @@
 // Shift Left for the design system (docs/123 “界面：Rungic 设计系统”): the pages in lib/src/ui take
-// colours, type sizes and spaces from Rungic's tokens (lib/src/ui/rungic_theme.dart) and its
-// components (lib/src/ui/rungic/), never from literals of their own.
+// colours, type sizes and spaces from Rungic's tokens (../rungic_ui/lib/src/rungic_theme.dart) and its
+// components (../rungic_ui/lib/), never from literals of their own.
 //
 // - Color(0x…) and Colors.… only in the theme file.
 // - A numeric fontSize, or EdgeInsets / SizedBox with a numeric literal (0 aside), only in the
@@ -10,8 +10,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-const _theme = 'lib/src/ui/rungic_theme.dart';
-const _components = 'lib/src/ui/rungic/';
+const _theme = '../rungic_ui/lib/src/rungic_theme.dart';
+const _components = '../rungic_ui/lib/';
 
 /// Every finding in [source]: (line, what).
 List<(int, String)> literalFindings(String source, {required bool colorsAllowed, required bool sizesAllowed}) {
@@ -56,7 +56,8 @@ void main() {
   // covers: desktop.rungic-link-mac/E8
   test('pages in lib/src/ui use Rungic tokens, not literal colours, type sizes or spaces', () {
     final problems = <String>[];
-    final files = Directory('lib/src/ui').listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.dart'));
+    final files = [for (final dir in ['lib/src/ui', '../rungic_ui/lib']) ...Directory(dir).listSync(recursive: true)]
+        .whereType<File>().where((f) => f.path.endsWith('.dart'));
     expect(files, isNotEmpty);
     for (final file in files) {
       final path = file.path.replaceAll(r'\', '/');
@@ -66,7 +67,7 @@ void main() {
         problems.add('$path:$line: $what');
       }
     }
-    expect(problems, isEmpty, reason: 'take the value from RungicTokens (lib/src/ui/rungic_theme.dart):\n${problems.join('\n')}');
+    expect(problems, isEmpty, reason: 'take the value from RungicTokens (../rungic_ui/lib/src/rungic_theme.dart):\n${problems.join('\n')}');
   });
 
   // covers: desktop.rungic-link-mac/E8

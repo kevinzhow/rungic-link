@@ -8,7 +8,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 import 'package:path_parsing/path_parsing.dart';
 
-import '../rungic_theme.dart';
+import 'rungic_theme.dart';
 import 'icon_data.dart';
 
 class RIcon extends StatelessWidget {

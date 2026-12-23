@@ -8,7 +8,7 @@ import 'package:flutter/material.dart'
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import '../rungic_theme.dart';
+import 'rungic_theme.dart';
 
 enum RFieldState { normal, focused, error, disabled }
 

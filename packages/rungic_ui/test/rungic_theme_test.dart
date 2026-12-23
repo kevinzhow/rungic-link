@@ -1,4 +1,4 @@
-// Link's copy of Rungic's tokens (lib/src/ui/rungic_theme.dart) against the original
+// Link's copy of Rungic's tokens (lib/src/rungic_theme.dart) against the original
 // (desktop/design/qml/Theme.qml): every number and colour there has its twin here, equal; and the
 // contrast the theme promises (docs/87) holds for the colours as Link uses them.
 
@@ -7,7 +7,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:rungic_link_desktop/src/ui/rungic_theme.dart';
+import 'package:rungic_ui/src/rungic_theme.dart';
 
 const _themeQml = '../../desktop/design/qml/Theme.qml';
 

@@ -9,7 +9,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import '../rungic_theme.dart';
+import 'rungic_theme.dart';
 
 /// A control's state, the first that applies: disabled, pressed, hover, normal.
 enum RVisual { normal, hover, pressed, disabled }

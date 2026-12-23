@@ -416,9 +416,11 @@ Mac 采集（AVAudioEngine，tap）→ 主线程切成 20 ms 块 → Dart → TL
 
 ### 代码位置
 
-- `lib/src/ui/rungic_theme.dart`：Theme.qml 的全部记号，一处：两套颜色、字号与行高、字重（400 / 500 / 600）、间距、圆角、控件高度、图标尺寸、状态（禁用透明度、按下后保留 150 ms 的 `tapShown`、焦点环宽 2 间隔 2）、动效时长与曲线，以及组件文件里的几何（开关、单选圈、通话控件等）。Link 自己加的只有三样，都在文件里注明：鼠标悬停色（在底色和按下色之间取一半；强调按钮向 `dim` 取 0.2）、侧栏宽 260、字体覆盖（只给离屏渲染用）。
-- `lib/src/ui/rungic/`：对照 QML 的组件，状态与 QML 一致（normal / pressed / disabled，加上 Mac 才有的 hover 与键盘焦点），轻点后按下色保留 150 ms：ListGroup / ListRow / ChoiceRow / ToggleRow / Toggle / RadioMark、NavItem、PrimaryButton / SecondaryButton / PillButton / IconButton / CircleButton、CallPanel / CallBar、SecretField 样式的输入框、Note、Progress、BusyRing、Wave、气泡、拨号盘。图标是 Rungic 的 33 个加上 Link 的 17 个（`tool/icons/*.svg`，`tool/make_icons.py` 生成 `icon_data.dart`），同一套 24 格、1.7 线宽。
-- `test/rungic_theme_test.dart` 读 `desktop/design/qml/Theme.qml`，逐项比对颜色、数字、字重和曲线，Theme.qml 改了这里就失败；还算了每种文字色在四种底色上的对比度。`test/ui_literals_test.dart` 守住：主题文件以外不许 `Color(0x…)` / `Colors.`；主题和组件以外不许数字字号、带数字的 `EdgeInsets` / `SizedBox`。
+设计系统是共享的 Dart 包 `apps/rungic_ui`（Link 经 path 依赖引用，Rungic 助手 `apps/rungic_helper` 也要用）；下面前三项在这个包里，路径相对于包。
+
+- `lib/src/rungic_theme.dart`：Theme.qml 的全部记号，一处：两套颜色、字号与行高、字重（400 / 500 / 600）、间距、圆角、控件高度、图标尺寸、状态（禁用透明度、按下后保留 150 ms 的 `tapShown`、焦点环宽 2 间隔 2）、动效时长与曲线，以及组件文件里的几何（开关、单选圈、通话控件等）。Link 自己加的只有三样，都在文件里注明：鼠标悬停色（在底色和按下色之间取一半；强调按钮向 `dim` 取 0.2）、侧栏宽 260、字体覆盖（只给离屏渲染用）。
+- `lib/rungic_ui.dart`、`lib/src/`：对照 QML 的组件，状态与 QML 一致（normal / pressed / disabled，加上 Mac 才有的 hover 与键盘焦点），轻点后按下色保留 150 ms：ListGroup / ListRow / ChoiceRow / ToggleRow / Toggle / RadioMark、NavItem、PrimaryButton / SecondaryButton / PillButton / IconButton / CircleButton、CallPanel / CallBar、SecretField 样式的输入框、Note、Progress、BusyRing、Wave、气泡、拨号盘。图标是 Rungic 的 33 个加上 Link 的 17 个（`tool/icons/*.svg`，`tool/make_icons.py` 生成 `icon_data.dart`），同一套 24 格、1.7 线宽。
+- `test/rungic_theme_test.dart` 读 `desktop/design/qml/Theme.qml`，逐项比对颜色、数字、字重和曲线，Theme.qml 改了这里就失败；还算了每种文字色在四种底色上的对比度。Link 的 `test/ui_literals_test.dart` 守住（Link 的 `lib/src/ui` 和包的 `lib/`）：主题文件以外不许 `Color(0x…)` / `Colors.`；主题和组件以外不许数字字号、带数字的 `EdgeInsets` / `SizedBox`。
 - `test/screens_test.dart`：设 `RL_SHOTS`（输出目录）和 `RL_FONTS`（Noto Sans、Noto Sans CJK SC、Noto Sans Mono）时离屏渲染每个主界面和组件状态页（浅色、深色），平时跳过。
 
 ### Charcoal 表达不了的
@@ -470,7 +472,7 @@ Kevin 在侧栏上移动鼠标时看到闪。原因不在悬停状态本身（�
 
 ### 响应式布局（2026-12-22）
 
-Kevin：“我们的界面要响应式”。界面按**窗口宽度**分三档，不按平台（`RungicWidth`，记号 `compactBelow` 600、`expandedFrom` 960 与 Rungic 记号放在一起，`lib/src/ui/rungic_theme.dart`）：
+Kevin：“我们的界面要响应式”。界面按**窗口宽度**分三档，不按平台（`RungicWidth`，记号 `compactBelow` 600、`expandedFrom` 960 与 Rungic 记号放在一起，`apps/rungic_ui/lib/src/rungic_theme.dart`）：
 
 - **宽**（≥ 960，Mac 主窗口打开时的样子）：侧栏、列表、详情三栏，和原来一样。
 - **中**（600–959，平板、窄一点的窗口）：侧栏换成一列分区按钮（`RSectionTab`：图标在上、名字在下，当前的图标垫 fill2 圆角块，短信带未读数），列表和详情并排，列表占页面的 42%（240–320）。手机离线的提示和正在进行的通话条放在页面上下。
@@ -492,7 +494,7 @@ Kevin：“edge to edge 兼容没做好”。Android 15 起，targetSdk 35 的�
 - 软键盘、远程桌面页、配对页没有问题（键盘没有重复让位，远程桌面的标题、画面和键盘条都在安全区里）。
 - 模拟器 API 34（2026-12-23）：应用没有边到边。导航栏是不透明的黑条（手势导航和三键导航都是），横屏时挖孔那一边是一条黑边，分区按钮一列停在状态栏下沿。
 
-规则只写在一处，`REdgeFrame`（`lib/src/ui/rungic/nav.dart`）：有自己底色的栏（底部分区栏、中档的分区按钮一列、宽档的侧栏）把底色铺到屏幕边上，压在系统栏和挖孔下面；栏里的按钮和页面内容留在安全区里；每一块先去掉别的块已经让过的边，再 `SafeArea`，页面里不会让两次；软键盘弹起时整块在键盘上面。外壳的配对页、菜单栏小窗、主窗口和远程桌面页都放在它里面；ChoiceSheet 的底色到底边，选项在 `SafeArea(top: false)` 里。Mac 上这些边都是 0，排出来和原来一样。iPhone 走同一条规则（灵动岛下的状态栏、底部的横条）。
+规则只写在一处，`REdgeFrame`（`apps/rungic_ui/lib/src/nav.dart`）：有自己底色的栏（底部分区栏、中档的分区按钮一列、宽档的侧栏）把底色铺到屏幕边上，压在系统栏和挖孔下面；栏里的按钮和页面内容留在安全区里；每一块先去掉别的块已经让过的边，再 `SafeArea`，页面里不会让两次；软键盘弹起时整块在键盘上面。外壳的配对页、菜单栏小窗、主窗口和远程桌面页都放在它里面；ChoiceSheet 的底色到底边，选项在 `SafeArea(top: false)` 里。Mac 上这些边都是 0，排出来和原来一样。iPhone 走同一条规则（灵动岛下的状态栏、底部的横条）。
 
 系统栏的样式也只在一处：`RungicFrame` 的 `AnnotatedRegion<SystemUiOverlayStyle>`（`RungicFrame.systemBarsStyle`）——状态栏和导航栏透明，不加对比度遮罩（三键导航栏下面总是 REdgeFrame 画的记号底色，没有内容滚到它下面），图标浅色外观时深、深色外观时浅；iOS 只看 `statusBarBrightness`。
 

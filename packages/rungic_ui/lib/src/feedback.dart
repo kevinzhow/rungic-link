@@ -7,7 +7,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart' show SelectableText;
 import 'package:flutter/widgets.dart';
 
-import '../rungic_theme.dart';
+import 'rungic_theme.dart';
 import 'icon.dart';
 
 /// BusyRing.qml: a 20 px ring, a quarter of it turning (900 ms a turn).

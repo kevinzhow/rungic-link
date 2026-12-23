@@ -1,6 +1,7 @@
 import 'package:charcoal_ui/charcoal_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:rungic_ui/rungic_ui.dart';
 
 import '../app/background_care.dart';
 import '../app/call_center.dart';
@@ -12,7 +13,6 @@ import '../platform/native.dart';
 import '../protocol/connection.dart';
 import '../protocol/identity.dart';
 import '../protocol/phone_link.dart';
-import 'rungic_theme.dart';
 import 'shell.dart';
 
 export '../app/phones.dart' show phoneName;

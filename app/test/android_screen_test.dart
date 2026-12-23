@@ -18,7 +18,7 @@ import 'package:rungic_link_desktop/src/protocol/identity.dart';
 import 'package:rungic_link_desktop/src/protocol/streams.dart';
 import 'package:rungic_link_desktop/src/protocol/wire.dart';
 import 'package:rungic_link_desktop/src/ui/android_screen.dart';
-import 'package:rungic_link_desktop/src/ui/rungic/rungic.dart';
+import 'package:rungic_ui/rungic_ui.dart';
 
 import 'support/fake_gateway.dart';
 

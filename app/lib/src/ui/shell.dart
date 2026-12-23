@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import 'package:rungic_ui/rungic_ui.dart';
 
 import '../app/phones.dart';
 import '../protocol/models.dart';
@@ -9,7 +10,6 @@ import 'app.dart';
 import 'calls_page.dart';
 import 'desktop_page.dart';
 import 'pair_page.dart';
-import 'rungic/rungic.dart';
 import 'settings_page.dart';
 import 'sms_page.dart';
 

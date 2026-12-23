@@ -13,8 +13,8 @@ import 'package:rungic_link_desktop/src/platform/capabilities.dart';
 import 'package:rungic_link_desktop/src/protocol/phone_link.dart';
 import 'package:rungic_link_desktop/src/ui/app.dart';
 import 'package:rungic_link_desktop/src/ui/desktop_page.dart';
-import 'package:rungic_link_desktop/src/ui/rungic/rungic.dart';
 import 'package:rungic_link_desktop/src/ui/shell.dart';
+import 'package:rungic_ui/rungic_ui.dart';
 
 import 'support/fake_services.dart';
 

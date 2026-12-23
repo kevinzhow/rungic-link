@@ -5,7 +5,7 @@ library;
 
 import 'package:flutter/widgets.dart';
 
-import '../rungic_theme.dart';
+import 'rungic_theme.dart';
 import 'icon.dart';
 import 'pressable.dart';
 
