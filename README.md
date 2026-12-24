@@ -14,13 +14,43 @@ Tailscale, plus pushes while the app is away.
 
 ## The gateway and Rungic
 
-The gateway runs on the phone. It reaches the phone through Rungic's own components, found where
-the Rungic image installs them: `rungic_platform_transport` and `rungic_services` (texts, calls,
-device state and files from Android's services, with or without root), `cellular_audio` (call
-sound), `rungic-remote` (the Linux desktop's RDP host) and `rungic-android-host` (Android's screen).
-On a phone without root, `RUNGIC_SERVICES_TOKEN_FILE` in `~/.config/rungic-link/environment` names
-the services' token (Rungic docs/126). The push relay's address and certificate pin come from the
-platform's `/usr/share/rungic-link/push.json` or from `~/.config/rungic-link/config.json`.
+The gateway runs on the phone and reaches the phone through Rungic's own services. It works on two
+kinds of phone:
+
+- **A rooted phone with the Rungic image.** Rungic's supervisors start the services as root.
+- **An ordinary Android phone without root.** The gateway runs in Appine, Rungic's Linux that needs
+  no root, and Rungic's services run with the shell user's permissions (what `adb shell` gets). They
+  are started in one of two ways:
+  - **wired**: the phone is plugged into a computer over USB, and the computer's adb starts them;
+  - **wireless**: the Rungic helper app on the phone connects to the phone's own wireless debugging
+    and starts them itself.
+
+What each kind of phone can do:
+
+| | Rooted phone | Without root |
+|---|---|---|
+| Texts: list, read, send | Yes | Yes |
+| Calls: dial, answer, hang up, mute | Yes | Yes |
+| Call sound on the paired device | Yes | Yes |
+| Keypad tones (DTMF) during a call | Yes, sent as network signalling | Yes, played into the call's sound |
+| Two calls at once (call waiting, dual SIM) | Yes | Neither call can be hung up, and a call can be answered only while it is the only one ringing |
+| Android's screen: view and control | Yes | Yes |
+| Files on the phone | Yes | Yes |
+| Clipboard sync | Yes | Yes; after the phone unlocks it can take up to 30 s to catch up |
+| Battery and device status | Yes | Yes |
+| Linux-side extras: desktop boost, "show Linux" during a call, Linux microphone, camera and speaker | Yes | No |
+| After the phone restarts | The services start by themselves | The services must be started again: by the computer over the cable, or by the helper app once it reconnects to wireless debugging |
+
+The services without root were tested on an unrooted Moto X70 Air Pro (Android 17, SELinux
+enforcing); the rooted setup on a Moto G100 with the Rungic image.
+
+The components the gateway uses are found where Rungic installs them: `rungic_platform_transport`
+and `rungic_services` (texts, calls, device state and files from Android's services),
+`cellular_audio` (call sound), `rungic-remote` (the Linux desktop's RDP host) and
+`rungic-android-host` (Android's screen). Without root, `RUNGIC_SERVICES_TOKEN_FILE` in
+`~/.config/rungic-link/environment` names the services' token (Rungic docs/126, not yet on
+Rungic's main branch). The push relay's address and certificate pin come from the platform's
+`/usr/share/rungic-link/push.json` or from `~/.config/rungic-link/config.json`.
 
 Rungic builds its image package from a pinned commit of this repository (`gateway/install.sh`).
 
