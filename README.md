@@ -2,7 +2,7 @@
 
 Rungic Link pairs a computer or another phone with a [Rungic](https://github.com/kevinzhow/Rungic) phone: texts, calls (with the call's
 sound on the paired device), remote desktop and Android's own screen, on the local network or at an address you type (for
-example over a VPN), plus pushes to the iPhone and Android apps while they are away.
+example over a VPN such as [Tailscale](https://tailscale.com)), plus pushes to the iPhone and Android apps while they are away.
 
 | Path | What |
 |---|---|
@@ -75,6 +75,7 @@ Rungic builds its image package from a pinned commit of this repository (`gatewa
 - [RemoteSurfaceKit](https://github.com/kevinzhow/RemoteSurfaceKit): the RDP session and view behind the remote desktop and Android's screen; the native engine it loads is not public.
 - [charcoal-flutter](https://github.com/kevinzhow/charcoal-flutter): the app shell's design system (`charcoal_ui`).
 - [scrcpy](https://github.com/Genymobile/scrcpy): its server shows and controls Android's own screen.
+- [Tailscale](https://tailscale.com): one way to reach the gateway at a typed address when it isn't on the same network.
 
 ## Development
 

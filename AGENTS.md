@@ -21,7 +21,7 @@ The client runs on macOS, iOS and Android. Every platform keeps the same interac
 ## Connect only the way the user chose
 
 The client connects to a phone only by the route and address the user chose: the local network, or the address they typed
-(for example over a VPN). It never switches routes by itself (2026-12-22, docs/123 §2). When the chosen route fails,
+(for example over a VPN such as Tailscale). It never switches routes by itself (2026-12-22, docs/123 §2). When the chosen route fails,
 the phone shows as offline. It doesn't quietly try another route.
 
 ## Reuse first, ask before splitting
