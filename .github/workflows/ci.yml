@@ -4,11 +4,13 @@ on:
   pull_request:
 
 # Rungic's own code the mirror and contract tests read (RUNGIC_SRC); the Rungic repository is public.
+# Patterns, not cone mode: two of them are single files.
 env:
   RUNGIC_PATHS: |
-    desktop/design
-    shared/platform
-    agent/workspace/rungic-android-host
+    /desktop/design/
+    /shared/platform/
+    /agent/workspace/rungic-android-host
+    /agent/assistant/cellular_audio.py
 
 jobs:
   flutter:
@@ -22,6 +24,7 @@ jobs:
           repository: kevinzhow/Rungic
           path: .rungic
           sparse-checkout: ${{ env.RUNGIC_PATHS }}
+          sparse-checkout-cone-mode: false
       - id: fvm
         run: echo "flutter=$(jq -r .flutter .fvmrc)" >> "$GITHUB_OUTPUT"
       - uses: subosito/flutter-action@v2
@@ -52,6 +55,7 @@ jobs:
           repository: kevinzhow/Rungic
           path: .rungic
           sparse-checkout: ${{ env.RUNGIC_PATHS }}
+          sparse-checkout-cone-mode: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
