@@ -29,13 +29,13 @@ Rungic builds its image package from a pinned commit of this repository (`gatewa
 The Flutter version is in `.fvmrc`.
 
 ```sh
-(cd app && flutter test)
+(cd app && RUNGIC_SRC=<Rungic checkout> flutter test)
 (cd packages/rungic_ui && RUNGIC_SRC=<Rungic checkout> flutter test)
 RUNGIC_SRC=<Rungic checkout> python3 -m pytest -q gateway/tests
 (cd relay && swift test)          # or: docker run --rm -v "$PWD/relay:/src" -w /src swift:6.2-noble swift test
 ```
 
 Without `RUNGIC_SRC`, the tests that run Rungic's own code (its design system's QML and icons,
-`rungic-android-host`, `own-network`) are skipped. The app depends on RemoteSurface's
+the platform transport, `rungic-android-host`'s control socket, `own-network`) are skipped. The app depends on RemoteSurface's
 `remote_surface_kit` (a git dependency in `app/pubspec.yaml`). macOS and iOS builds need a Mac
 (`app/tool/build-macos.sh`, `app/tool/build-ios.sh`); Android: `app/tool/build-android.sh`.
