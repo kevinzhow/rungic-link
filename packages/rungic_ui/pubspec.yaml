@@ -1,5 +1,5 @@
 name: rungic_ui
-description: "Rungic's design system for Flutter: Theme.qml's tokens and the QML components, mirrored; used by Rungic Link (apps/rungic_link_desktop) and Rungic 助手 (apps/rungic_helper). See docs/123 “界面：Rungic 设计系统”."
+description: "Rungic's design system for Flutter: Theme.qml's tokens and the QML components, mirrored; used by Rungic Link (app/) and Rungic 助手 (apps/rungic_helper in the Rungic repository). See docs/123 “界面：Rungic 设计系统”."
 publish_to: 'none'
 
 environment:
@@ -12,7 +12,7 @@ dependencies:
   # Rungic's stroke icons (desktop/design/icons) drawn from their SVG path data (lib/src/icon.dart).
   path_parsing: ^1.1.0
   # Charcoal gets Rungic's tokens through a theme pack (lib/src/rungic_theme.dart); pinned to the
-  # same commit as Link's (apps/rungic_link_desktop/pubspec.yaml), which uses Charcoal for its shell.
+  # same commit as Link's (app/pubspec.yaml), which uses Charcoal for its shell.
   charcoal_ui:
     git:
       url: https://github.com/kevinzhow/charcoal-flutter.git

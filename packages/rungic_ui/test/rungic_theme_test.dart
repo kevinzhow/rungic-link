@@ -9,7 +9,9 @@ import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rungic_ui/src/rungic_theme.dart';
 
-const _themeQml = '../../desktop/design/qml/Theme.qml';
+import 'rungic_source.dart';
+
+final _themeQml = rungicSource('desktop/design/qml/Theme.qml');
 
 /// Theme.qml's numeric tokens by name, as Link holds them (durations in ms).
 final Map<String, num> _numbers = {
@@ -66,7 +68,7 @@ Map<String, (Color, Color)> _colors() {
 
 /// `readonly property <type> <name>: <expression>` of Theme.qml.
 Map<String, (String, String)> _qmlProperties() {
-  final text = File(_themeQml).readAsStringSync();
+  final text = File(_themeQml!).readAsStringSync();
   return {
     for (final m in RegExp(r'^\s*readonly property (\w+) (\w+):\s*(.+?)\s*(?://.*)?$', multiLine: true).allMatches(text))
       m.group(2)!: (m.group(1)!, m.group(3)!),
@@ -140,6 +142,10 @@ double _contrast(Color a, Color b) {
 }
 
 void main() {
+  if (rungicSkip('desktop/design/qml/Theme.qml') case final String why) {
+    test('Theme.qml mirror', () {}, skip: why);
+    return;
+  }
   final props = _qmlProperties();
 
   // covers: desktop.rungic-link-mac/E8

@@ -524,7 +524,7 @@ packages:
   rungic_ui:
     dependency: "direct main"
     description:
-      path: "../rungic_ui"
+      path: "../packages/rungic_ui"
       relative: true
     source: path
     version: "0.0.0"

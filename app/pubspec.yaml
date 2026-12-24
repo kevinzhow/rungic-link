@@ -20,11 +20,11 @@ dependencies:
   # The Swift shared by the macOS and iOS runners (keychain, call audio, notifications).
   rungic_link_native:
     path: packages/rungic_link_native
-  # Rungic's design system (tokens, components, icons), shared with Rungic 助手 (apps/rungic_helper).
+  # Rungic's design system (tokens, components, icons), shared with Rungic 助手 (apps/rungic_helper in the Rungic repository).
   rungic_ui:
-    path: ../rungic_ui
+    path: ../packages/rungic_ui
   # The app shell (MaterialApp with themes), text editing and tooltips; RemoteSurface's design
-  # system, pinned to the same commit. Link's own look is Rungic's (../rungic_ui/lib/src/rungic_theme.dart):
+  # system, pinned to the same commit. Link's own look is Rungic's (../packages/rungic_ui/lib/src/rungic_theme.dart):
   # Charcoal gets Rungic's tokens through a theme pack.
   charcoal_ui:
     git:

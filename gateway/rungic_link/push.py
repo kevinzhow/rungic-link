@@ -5,7 +5,7 @@ An iPhone app gives the gateway its PushKit (VoIP) and alert tokens, an Android 
 registration token (`platform: android`), and either a 32-byte sealing key, over its paired rl-ctl/1
 connection (`push.register`); they are kept in its peers.json entry (0600). While that device has no
 live control connection (or, an iPhone, said it went to the background: `push.away`), a ringing
-incoming call and a received SMS are pushed through the push relay (services/rungic-push-relay),
+incoming call and a received SMS are pushed through the push relay (relay/ in this repository),
 which holds the APNs key and the FCM service account: the same two relay requests for both
 platforms, the relay picks APNs or FCM by the device's registration. The relay, Apple and Google
 see only the call's opaque id and ciphertext: the number, the sender and the text are sealed with

@@ -1,0 +1,194 @@
+{
+  "interface": "platform-bridge",
+  "comment": "This contract defines read-only platform queries and the reply fields that Linux consumers require. See `quality/interfaces.yaml`.\n\nReplies must include every key from the example. Each value must have the example's type. An example value of null permits any value, including null. For `display-get`, `refreshPolicy` 0 means automatic. Other values specify a fixed rate in Hz.\n\nThe transport uses a Unix stream socket. Each direction sends one JSON object per line. Each connection carries one request. Errors use {\"error\": string}. The socket is `$RUNGIC_PLATFORM_SOCKET`. Its default container path is `/mnt/android-wayland/platform.sock`.\n\nThe phone's provider check sends only the queries with `read_only` set to true. `nsd-register` and `nsd-unregister` change state (a DNS-SD registration on the local network), so the provider check never sends them. Rungic Link's gateway (`agent/workspace/rungic_link/discovery.py`, docs/123 §2) registers `_rungic-link._tcp` with them through `rungic_platform_transport`; `AndroidNsdBridge` accepts only that type, holds one registration per type while the app runs, answers an unchanged repeat from what it holds (state `registering`, `registered` or `failed` with NsdManager's `code`) and replaces anything else. Its consumer checks are in `tools/tests/test_rungic_link.py`.\n\n`tools/tests/test_platform_bridge_contract.py` checks consumers against the substitute in `tools/contracts.py`. Acceptance scenario `contract.platform-bridge` checks the Rungic app on the phone.",
+  "queries": [
+    {
+      "name": "status",
+      "request": {
+        "op": "status"
+      },
+      "reply": {
+        "version": 1,
+        "model": "XT2537-4",
+        "android": "16",
+        "orientation": "portrait",
+        "foreground": true,
+        "keepAwake": false
+      },
+      "comment": "PlatformBridge.status() also gives `battery` (percent, plugged, status) and `network` (connected, transport). Rungic Link's device.status (agent/workspace/rungic_link/backends.py, docs/123 §5.1) reads them when present and leaves its fields out when they are not, so they are not required here.",
+      "examples": [
+        {"version": 1, "model": "XT2537-4", "android": "16", "orientation": "portrait", "foreground": true, "keepAwake": false,
+         "battery": {"percent": 76, "temperature": 30.5, "status": 2, "plugged": 2},
+         "network": {"connected": true, "transport": "Wi-Fi", "validated": true, "metered": false}}
+      ],
+      "read_only": true
+    },
+    {
+      "name": "display-get",
+      "request": {
+        "op": "display-get"
+      },
+      "reply": {
+        "version": 1,
+        "physicalWidth": 1080,
+        "physicalHeight": 2400,
+        "densityDpi": 400,
+        "renderWidth": 1080,
+        "renderHeight": 2400,
+        "refreshRates": [
+          60,
+          120
+        ],
+        "refreshPolicy": 0,
+        "currentRefresh": 120.0
+      },
+      "read_only": true
+    },
+    {
+      "name": "brightness-get",
+      "request": {
+        "op": "brightness-get"
+      },
+      "reply": {
+        "level": 40,
+        "followAndroid": true
+      },
+      "read_only": true
+    },
+    {
+      "name": "desktop-mode",
+      "request": {
+        "op": "desktop-mode"
+      },
+      "reply": {
+        "enabled": false,
+        "width": 1920,
+        "height": 1080,
+        "tv": false,
+        "watched": false
+      },
+      "read_only": true
+    },
+    {
+      "name": "agent-screen",
+      "request": {
+        "op": "agent-screen"
+      },
+      "reply": {
+        "enabled": false,
+        "workspace": 1,
+        "width": 1920,
+        "height": 1080,
+        "tv": false,
+        "tvShown": [],
+        "tvHeard": -1,
+        "directorFocus": 1
+      },
+      "read_only": true
+    },
+    {
+      "name": "tv",
+      "request": {
+        "op": "tv"
+      },
+      "reply": {
+        "members": [],
+        "focus": 1,
+        "level": 0,
+        "version": 0,
+        "tv": {
+          "connected": false,
+          "content": null,
+          "shown": [],
+          "heard": -1
+        },
+        "picking": false
+      },
+      "read_only": true
+    },
+    {
+      "name": "director",
+      "request": {
+        "op": "director"
+      },
+      "reply": {
+        "members": [],
+        "focus": 1,
+        "level": 0,
+        "version": 0,
+        "tv": {
+          "connected": false,
+          "content": null,
+          "shown": [],
+          "heard": -1
+        }
+      },
+      "read_only": true
+    },
+    {
+      "name": "capture-info",
+      "request": {
+        "op": "capture-info"
+      },
+      "reply": {
+        "version": 1,
+        "visible": true,
+        "microphonePermission": true,
+        "microphoneActive": false,
+        "cameraActive": false,
+        "cameraPermission": true,
+        "cameraDenied": false,
+        "microphoneDenied": false,
+        "communication": {
+          "version": 1,
+          "active": false,
+          "aecAvailable": true,
+          "playbackCursor": true
+        },
+        "cameras": [
+          {
+            "id": "0",
+            "facing": "back",
+            "width": 1280,
+            "height": 720,
+            "rotation": 90,
+            "fps": 30
+          },
+          {
+            "id": "1",
+            "facing": "front",
+            "width": 1280,
+            "height": 720,
+            "rotation": 270,
+            "fps": 30
+          }
+        ]
+      },
+      "read_only": true
+    },
+    {
+      "name": "nsd-register",
+      "request": {
+        "op": "nsd-register",
+        "type": "_rungic-link._tcp",
+        "name": "G100",
+        "port": 47390,
+        "txt": {"v": "1", "id": "0123456789abcdef", "name": "G100"}
+      },
+      "match": ["op"],
+      "reply": {"ok": true, "type": "_rungic-link._tcp", "state": "registering", "name": "G100", "port": 47390},
+      "examples": [
+        {"ok": true, "type": "_rungic-link._tcp", "state": "registered", "name": "G100 (2)", "port": 47390},
+        {"ok": true, "type": "_rungic-link._tcp", "state": "failed", "name": "G100", "port": 47390, "code": 0}
+      ],
+      "read_only": false
+    },
+    {
+      "name": "nsd-unregister",
+      "request": {"op": "nsd-unregister", "type": "_rungic-link._tcp"},
+      "match": ["op"],
+      "reply": {"ok": true, "type": "_rungic-link._tcp", "state": "unregistered"},
+      "read_only": false
+    }
+  ]
+}

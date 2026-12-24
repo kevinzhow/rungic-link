@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""The real phone gateway (agent/workspace/rungic_link) for driving a Link app by hand, on an Android
+"""The real phone gateway (gateway/rungic_link) for driving a Link app by hand, on an Android
 emulator or a narrow Mac window: the gateway itself is the real one, only what sits behind it on a
 phone is stood in for (an SMS store, a call list, CallDaemon's audio, the desktop's RDP server).
 Not a test: test/fixtures/gateway.py is the automated one.
@@ -43,8 +43,8 @@ import threading
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(ROOT / 'agent/workspace'))
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'gateway'))
 from rungic_link import events, pairing  # noqa: E402
 from rungic_link.backends import CallBackend, DesktopBackend, DeviceBackend, SmsBackend, certificate_sha256  # noqa: E402
 from rungic_link.gateway import Backends, Gateway  # noqa: E402

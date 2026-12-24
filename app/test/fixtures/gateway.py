@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
-"""The real phone gateway (agent/workspace/rungic_link) on 127.0.0.1, for the desktop client's
+"""The real phone gateway (gateway/rungic_link) on 127.0.0.1, for the desktop client's
 interop test (test/gateway_interop_test.dart). Its platform bridge is the contracts' stand-in
-(tools/contracts.py) and its RDP target an echo server; the phone's person always says “一致”
+(gateway/tests/support/contracts.py) and its RDP target an echo server; the phone's person always says “一致”
 and ticks sms and desktop. Prints one JSON line {"port", "phoneId"} when listening, one line
 {"code"} when a pairing reaches the phone's confirmation, and runs until stdin closes. An argument
 is the port to listen on (default: any free one)."""
@@ -14,9 +14,9 @@ import tempfile
 import threading
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(ROOT / 'tools'))
-sys.path.insert(0, str(ROOT / 'agent/workspace'))
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'gateway/tests/support'))
+sys.path.insert(0, str(ROOT / 'gateway'))
 import contracts  # noqa: E402
 from rungic_link import pairing  # noqa: E402
 from rungic_link.backends import DesktopBackend  # noqa: E402

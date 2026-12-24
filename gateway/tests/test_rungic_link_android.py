@@ -19,10 +19,13 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / 'tools/tests'))
-sys.path.insert(0, str(ROOT / 'agent/workspace'))
-sys.path.insert(0, str(ROOT / 'shared/platform'))
-import rungic_platform_transport  # noqa: E402
+sys.path.insert(0, str(ROOT / 'gateway/tests'))
+sys.path.insert(0, str(ROOT / 'gateway/tests/support'))
+sys.path.insert(0, str(ROOT / 'gateway'))
+import rungic  # noqa: E402
+if rungic.source():
+    sys.path.insert(0, str(rungic.source() / 'shared/platform'))
+    import rungic_platform_transport  # noqa: E402
 from rungic_link import backends, pairing, protocol  # noqa: E402
 from rungic_link.client import Client, LinkFailure  # noqa: E402
 from rungic_link.gateway import Backends  # noqa: E402
@@ -30,8 +33,10 @@ from test_rungic_link import AndroidPhone, Running, home, make_gateway  # noqa: 
 
 
 def load_host():
+    if not rungic.source():
+        return None
     loader = importlib.machinery.SourceFileLoader('rungic_android_host_input',
-                                                  str(ROOT / 'agent/workspace/rungic-android-host'))
+                                                  str(rungic.source() / 'agent/workspace/rungic-android-host'))
     module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
     loader.exec_module(module)
     return module
@@ -73,6 +78,7 @@ def android_host(session=None):
 
 # ---- rungic-android-host ---------------------------------------------------------------------------
 # covers: desktop.rungic-link-android/E4
+@rungic.needs
 def test_the_toolbar_keys_are_pc_multimedia_scancodes_for_the_android_keys_of_the_same_name():
     ext = {code: key for (extended, code), key in host.KEYS.items() if extended}
     assert {ext[0x6A], ext[0x32], ext[0x5D], ext[0x30], ext[0x2E], ext[0x20], ext[0x5E]} == {4, 3, 82, 24, 25, 164, 26}
@@ -82,6 +88,7 @@ def test_the_toolbar_keys_are_pc_multimedia_scancodes_for_the_android_keys_of_th
 
 
 # covers: desktop.rungic-link-android/E5
+@rungic.needs
 def test_a_mac_keyboard_has_every_key_mapped():
     """docs/124 §7.2: what a Mac keyboard (and a full one with a keypad) sends, by RDP scancode."""
     keys = host.KEYS
@@ -99,6 +106,7 @@ def test_a_mac_keyboard_has_every_key_mapped():
 
 
 # covers: desktop.rungic-link-android/E5
+@rungic.needs
 def test_a_held_key_repeats_with_a_count_and_starts_again_after_release():
     session = Session()
     h = android_host(session)
@@ -120,6 +128,7 @@ def wait_for(predicate, timeout=2.0):
 
 
 # covers: desktop.rungic-link-android/E5
+@rungic.needs
 def test_typed_ascii_is_scrcpy_text_and_anything_else_is_pasted_through_the_clipboard():
     session = Session()
     h = android_host(session)
@@ -137,6 +146,7 @@ def test_typed_ascii_is_scrcpy_text_and_anything_else_is_pasted_through_the_clip
 
 
 # covers: desktop.rungic-link-android/E6
+@rungic.needs
 def test_scrcpy_messages_on_the_wire():
     a, b = socket.socketpair()
     s = object.__new__(host.Scrcpy)
@@ -179,6 +189,7 @@ def wired_session():
 
 
 # covers: desktop.rungic-link-android/E8
+@rungic.needs
 def test_a_control_stream_that_fails_disconnects_the_viewer_instead_of_freezing_it():
     """G100 2026-12-22: a picture that stays while input goes nowhere looks like a hung app. Input
     that cannot be written to scrcpy (gone, or a 15 s send timeout that may have written half a
@@ -200,6 +211,7 @@ def test_a_control_stream_that_fails_disconnects_the_viewer_instead_of_freezing_
 
 
 # covers: desktop.rungic-link-android/E8
+@rungic.needs
 def test_the_stats_line_shows_each_hop_even_when_nothing_moved():
     """Every 10 s while a viewer is connected: frames, acknowledgements, the RDP server's input count,
     the input this host handed on by kind and the control messages written to scrcpy, with zeros when
@@ -225,6 +237,7 @@ def test_the_stats_line_shows_each_hop_even_when_nothing_moved():
 
 
 # covers: desktop.rungic-link-android/E8
+@rungic.needs
 def test_scrcpy_ending_under_a_viewer_disconnects_it():
     """The picture's end (scrcpy exited) is the viewer's end too; a viewer that went first is not."""
     video, phone = socket.socketpair()
@@ -242,6 +255,7 @@ def test_scrcpy_ending_under_a_viewer_disconnects_it():
 
 
 # covers: desktop.rungic-link-android/E6
+@rungic.needs
 def test_the_control_socket_serves_the_viewer_session_and_pushes_the_phone_clipboard(tmp_path):
     session = Session()
     h = android_host(None)
@@ -339,6 +353,7 @@ def read_all(connection, size):
 
 
 # covers: desktop.rungic-link-android/E6
+@rungic.needs
 def test_clipboard_and_rotation_belong_to_the_computer_viewing_android_only(home):
     root, paths = home
     echo = socket.create_server(('127.0.0.1', 0))
@@ -503,6 +518,7 @@ def test_a_file_is_pulled_whole_and_the_stream_needs_the_android_grant(home):
 
 
 # covers: desktop.rungic-link-android/E7
+@rungic.needs
 def test_streaming_device_requests_go_to_the_device_backend_only():
     assert rungic_platform_transport.STREAM_OPS <= rungic_platform_transport.DEVICE_OPS
     assert rungic_platform_transport.endpoint({'op': 'files-read'}) == rungic_platform_transport.DEVICE_DEFAULT

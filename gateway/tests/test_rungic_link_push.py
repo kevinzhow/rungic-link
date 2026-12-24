@@ -3,7 +3,7 @@
 published vector and against an independent implementation, the relay client's mutual TLS and
 certificate pin against a stand-in relay over real TLS, and the gateway's push.register, push.away,
 forgetting and what it pushes for calls and texts, with a recording relay client. The real relay
-(services/rungic-push-relay) has its own tests; nothing here reaches APNs."""
+(relay/) has its own tests; nothing here reaches APNs."""
 import asyncio
 import base64
 import http.server
@@ -20,7 +20,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / 'agent/workspace'))
+sys.path.insert(0, str(ROOT / 'gateway'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rungic_link import backends, events, pairing, push  # noqa: E402
 from rungic_link.client import Client, LinkFailure  # noqa: E402

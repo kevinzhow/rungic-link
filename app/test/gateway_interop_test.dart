@@ -1,4 +1,4 @@
-// The client against the real phone gateway (agent/workspace/rungic_link, Python) on 127.0.0.1:
+// The client against the real phone gateway (gateway/rungic_link, Python) on 127.0.0.1:
 // pairing with the code the phone shows, the control connection, and the RDP stream to an echo
 // server. The gateway's platform bridge is the contracts' stand-in (test/fixtures/gateway.py).
 @TestOn('linux || mac-os')
@@ -20,10 +20,10 @@ import 'package:rungic_link_desktop/src/protocol/streams.dart';
 import 'package:rungic_link_desktop/src/protocol/wire.dart';
 
 final fixture = File('test/fixtures/gateway.py');
-final gatewaySource = File('../../agent/workspace/rungic_link/gateway.py');
+final gatewaySource = File('../gateway/rungic_link/gateway.py');
 
 void main() {
-  final skip = gatewaySource.existsSync() ? false : 'the Rungic gateway source is not next to this app';
+  final skip = gatewaySource.existsSync() ? false : 'the gateway source (../gateway) is not next to this app';
 
   // covers: desktop.rungic-link-mac/E1 desktop.rungic-link-mac/E2 desktop.rungic-link-mac/E3 desktop.rungic-link-mac/E4
   test('pairs with the real gateway, then talks to it as the paired computer', () async {

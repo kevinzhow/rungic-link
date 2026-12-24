@@ -3,6 +3,9 @@ Description=Rungic Link: the phone gateway for paired computers (docs/123)
 # Off by default (not in the package's units): `systemctl --user enable --now rungic-link.service`.
 
 [Service]
+# Platform settings, optional: on a phone without root, RUNGIC_SERVICES_TOKEN_FILE=<file> makes
+# Rungic's transport reach the 本机服务 on 127.0.0.1 with their token (Rungic docs/126 §3).
+EnvironmentFile=-%E/rungic-link/environment
 ExecStart=/usr/bin/rungic-link run
 Restart=on-failure
 RestartSec=5

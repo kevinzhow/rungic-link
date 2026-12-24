@@ -8,6 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rungic_ui/src/icon.dart';
 import 'package:rungic_ui/src/icon_data.dart';
 
+import 'rungic_source.dart';
+
 Map<String, String> _bodies(String folder) => {
   for (final f in Directory(folder).listSync().whereType<File>().where((f) => f.path.endsWith('.svg')))
     f.uri.pathSegments.last.replaceAll('.svg', ''):
@@ -16,13 +18,13 @@ Map<String, String> _bodies(String folder) => {
 
 void main() {
   test('the icon table is desktop/design/icons and tool/icons, unchanged (run tool/make_icons.py)', () {
-    final rungic = _bodies('../../desktop/design/icons');
+    final rungic = _bodies(rungicSource('desktop/design/icons')!);
     final link = _bodies('tool/icons');
     expect(rungic, isNotEmpty);
     expect(link.keys.toSet().intersection(rungic.keys.toSet()), isEmpty, reason: 'Link must not redraw a Rungic icon');
     expect({for (final e in rungicIconBodies.entries) if (e.value.origin == 'rungic') e.key: e.value.body}, rungic);
     expect({for (final e in rungicIconBodies.entries) if (e.value.origin == 'link') e.key: e.value.body}, link);
-  });
+  }, skip: rungicSkip('desktop/design/icons'));
 
   testWidgets('every icon draws (paths parse) at every size', (tester) async {
     for (final name in rungicIconBodies.keys) {

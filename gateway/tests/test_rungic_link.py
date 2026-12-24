@@ -3,7 +3,7 @@
 layer, SMS threads, call mapping and the interim pollers against fakes; then the real gateway over
 real TLS 1.3 on 127.0.0.1 with throwaway openssl identities, driven by the reference client
 (rungic_link/client.py), its platform bridge and call daemon being the contracts' stand-ins
-(tools/contracts.py). Nothing here reaches a phone, a modem or a real RDP host."""
+(gateway/tests/support/contracts.py, a copy of Rungic's tools/contracts.py). Nothing here reaches a phone, a modem or a real RDP host."""
 import asyncio
 import base64
 import hashlib
@@ -25,9 +25,10 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / 'tools'))
-sys.path.insert(0, str(ROOT / 'agent/workspace'))
+sys.path.insert(0, str(ROOT / 'gateway/tests/support'))
+sys.path.insert(0, str(ROOT / 'gateway'))
 import contracts  # noqa: E402
+import rungic  # noqa: E402
 from rungic_link import backends, cli, discovery, events, pairing, pairing_page, protocol  # noqa: E402
 from rungic_link import gateway as gateway_module  # noqa: E402
 from rungic_link.client import Client, LinkFailure  # noqa: E402
@@ -1444,8 +1445,8 @@ def test_the_list_forget_and_grants_from_the_page(home):
 
 
 def test_the_page_names_the_phone_as_the_computers_do():
-    """pairing_page.shown_name keeps phoneName()'s rule (apps/rungic_link_desktop/lib/src/app/phones.dart)."""
-    dart = (ROOT / 'apps/rungic_link_desktop/lib/src/app/phones.dart').read_text()
+    """pairing_page.shown_name keeps phoneName()'s rule (app/lib/src/app/phones.dart)."""
+    dart = (ROOT / 'app/lib/src/app/phones.dart').read_text()
     assert "n.isEmpty || n == 'localhost' || RegExp(r'^[0-9a-fA-F]{8,64}$').hasMatch(n)) return '我的手机'" in dart
     for name, shown in (('875835dc9f84', '我的手机'), ('', '我的手机'), (None, '我的手机'), ('localhost', '我的手机'),
                         ('abc1234', 'abc1234'), ('G100', 'G100'), (' G100 ', 'G100'), ('f' * 65, 'f' * 65)):
@@ -1566,7 +1567,7 @@ def test_an_answer_to_an_attempt_that_died_meanwhile_is_not_counted(home, capsys
 def own_network():
     import importlib.machinery
     import importlib.util
-    loader = importlib.machinery.SourceFileLoader('own_network_for_link', str(ROOT / 'shared/platform/own-network.py'))
+    loader = importlib.machinery.SourceFileLoader('own_network_for_link', str(rungic.file('shared/platform/own-network.py')))
     module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
     loader.exec_module(module)
     return module
@@ -1685,7 +1686,7 @@ def test_a_service_stopped_by_sigterm_withdraws_its_registration(home):
     with contracts.StandIn('platform-bridge') as bridge:
         env = {**os.environ, 'RUNGIC_PLATFORM_SOCKET': bridge.path, 'XDG_CONFIG_HOME': str(root / 'config'),
                'XDG_STATE_HOME': str(root / 'state'), 'XDG_RUNTIME_DIR': str(root / 'run')}
-        process = subprocess.Popen([sys.executable, '-c', program, str(ROOT / 'agent/workspace')], env=env,
+        process = subprocess.Popen([sys.executable, '-c', program, str(ROOT / 'gateway')], env=env,
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         try:
             deadline = time.time() + 20
@@ -1710,7 +1711,7 @@ def test_the_android_host_opens_control_only_after_scrcpys_first_byte(monkeypatc
     import importlib.machinery
     import importlib.util
     loader = importlib.machinery.SourceFileLoader('rungic_android_host_handshake',
-                                                  str(ROOT / 'agent/workspace/rungic-android-host'))
+                                                  str(rungic.file('agent/workspace/rungic-android-host')))
     host = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
     loader.exec_module(host)
     name = f'rungic-test-scrcpy-{os.getpid()}-{time.monotonic_ns()}'

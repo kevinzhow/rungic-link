@@ -30,7 +30,15 @@ from pathlib import Path
 from .identity import now_ms
 from .protocol import AUDIO_FORMAT, LinkError
 
-REPO = Path(__file__).resolve().parents[3]
+# Rungic's components the backends use are found where the Rungic image installs them
+# (rungic-plasma-bridges: rungic_platform_transport and rungic_services in Python's dist-packages;
+# rungic-voice-agent: /usr/lib/rungic-voice-agent). RUNGIC_SRC=<a Rungic checkout> adds its source
+# folders after them, for development and tests.
+RUNGIC_SRC = os.environ.get('RUNGIC_SRC')
+
+
+def rungic_source(folder):
+    return [Path(RUNGIC_SRC) / folder] if RUNGIC_SRC else []
 log = logging.getLogger('rungic-link')
 
 
@@ -49,11 +57,11 @@ def load_module(name, candidates):
 
 
 def transport():
-    return load_module('rungic_platform_transport', [REPO / 'shared/platform'])
+    return load_module('rungic_platform_transport', rungic_source('shared/platform'))
 
 
 def cellular():
-    return load_module('cellular_audio', ['/usr/lib/rungic-voice-agent', REPO / 'agent/assistant'])
+    return load_module('cellular_audio', ['/usr/lib/rungic-voice-agent', *rungic_source('agent/assistant')])
 
 
 # ---- device ---------------------------------------------------------------------------------------
