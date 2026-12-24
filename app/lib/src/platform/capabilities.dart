@@ -38,7 +38,7 @@ class LinkCapabilities {
     reveal: '在 Finder 中显示',
   );
 
-  /// Android: an ordinary phone or tablet paired with the Rungic phone (android/). Calls go to
+  /// Android: an ordinary phone or tablet paired with the gateway's phone (android/). Calls go to
   /// Android's call system (Telecom, android/…/TelecomCalls.kt), which shows them with Link's own
   /// call notification; the link stays up in the background (LinkService) and the app asks once to
   /// be left out of battery optimisation.

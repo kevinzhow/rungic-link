@@ -1,6 +1,6 @@
 # Rungic push relay
 
-Rungic phone gateways call this relay over HTTPS with mutual TLS. The relay sends Apple push
+Rungic Link gateways call this relay over HTTPS with mutual TLS. The relay sends Apple push
 notifications to the gateway's paired iPhones (VoIP pushes for incoming calls, alert pushes for
 SMS) and Firebase Cloud Messaging data messages to its paired Android devices. APNs uses token auth
 (.p8); FCM uses HTTP v1 with a service-account key (an OAuth2 access token, obtained with a JWT assertion that jwt-kit signs). The relay never sees message contents: caller numbers and SMS text

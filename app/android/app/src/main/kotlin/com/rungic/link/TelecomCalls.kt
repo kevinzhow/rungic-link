@@ -25,7 +25,7 @@ import kotlinx.coroutines.sync.Mutex
  * - answer and hang up from a Bluetooth or wired headset, a watch or a car (onAnswer,
  *   onDisconnect), back to Flutter as the notification buttons' `answer` and `hangup`;
  * - a SIM call answered during a Link call holds it (onSetInactive): the call's sound goes back to
- *   the Rungic phone (`release`) and the call leaves Telecom; a Link call answered during a SIM
+ *   the gateway's phone (`release`) and the call leaves Telecom; a Link call answered during a SIM
  *   call holds the SIM call (Telecom does that when it answers ours);
  * - the call's audio route (earpiece, speaker, headset), which the 扬声器 switch asks Telecom for
  *   instead of AudioManager.setCommunicationDevice, as the docs require while Telecom has the call.
@@ -210,7 +210,7 @@ class TelecomCalls(private val app: LinkApplication) {
             callType = CallAttributesCompat.CALL_TYPE_AUDIO_CALL,
             // Holding is how Telecom makes room for a SIM call: the sound goes back to the phone.
             callCapabilities = CallAttributesCompat.SUPPORTS_SET_INACTIVE,
-            // The Rungic phone keeps the call log; a second entry here would call back through
+            // The gateway's phone keeps the call log; a second entry here would call back through
             // this device (Android 16.1+ only; ignored before).
             isLogExcluded = true,
         )

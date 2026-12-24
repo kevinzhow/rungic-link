@@ -1,8 +1,12 @@
 # Rungic Link
 
-Rungic Link pairs a computer or another phone with a [Rungic](https://github.com/kevinzhow/Rungic) phone: texts, calls (with the call's
-sound on the paired device), remote desktop and Android's own screen, on the local network or at an address you type (for
-example over a VPN such as [Tailscale](https://tailscale.com)), plus pushes to the iPhone and Android apps while they are away.
+Rungic Link grew out of [Rungic](https://github.com/kevinzhow/Rungic). It pairs a computer or another phone with an
+Android phone, and that phone does not have to run Rungic: texts, calls (with the call's sound on the paired device),
+Android's own screen and, on a phone with the Rungic image, its Linux desktop, on the local network or at an address you
+type (for example over a VPN such as [Tailscale](https://tailscale.com)), plus pushes to the iPhone and Android apps while
+they are away. The phone is either a rooted phone with the Rungic image or an ordinary Android phone without root whose
+gateway runs on another Linux computer (gateway mode, not in this repository yet); what each can do is in
+[The gateway and Rungic](#the-gateway-and-rungic).
 
 | Path | What |
 |---|---|
