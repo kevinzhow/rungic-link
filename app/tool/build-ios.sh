@@ -10,7 +10,8 @@
 # commit pubspec.yaml names: one xcframework per library (arm64 device and arm64 simulator) and
 # runtime-frameworks.txt. The Xcode phase ios/embed-rdp-engine.sh copies the slice being built
 # into Runner.app/Frameworks. Without it the app still builds and only the remote desktop and
-# Android's screen are missing (Dart says the engine is not packaged).
+# Android's screen (with its clipboard sync and files) are missing (Dart says the engine is not
+# packaged).
 #
 # `simulator` builds a debug app (or --release) for the arm64 simulator, signed ad hoc.
 # `archive` makes a signed archive with the given build number and exports an App Store Connect

@@ -9,8 +9,9 @@
 # RemoteSurface commit pubspec.yaml names: one directory per ABI with librdpbridge.so and
 # the libraries it needs. They are copied into android/app/src/main/jniLibs/ (gitignored, replaced
 # on every run) and packaged as RemoteSurface's own app packages them. Without RUNGIC_RDP_NATIVE
-# the APK still builds and only the remote desktop is missing (Dart says the engine is not
-# packaged). Signed with the debug key (android/app/build.gradle.kts). Prints the APK's path last.
+# the APK still builds and only the remote desktop and Android's screen (with its clipboard sync and
+# files) are missing (Dart says the engine is not packaged). Signed with the debug key
+# (android/app/build.gradle.kts). Prints the APK's path last.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mode=release

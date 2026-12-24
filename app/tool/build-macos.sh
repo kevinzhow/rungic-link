@@ -7,7 +7,8 @@
 # RUNGIC_RDP_NATIVE is the output of RemoteSurface's native/build-macos.sh at the RemoteSurface
 # commit pubspec.yaml names (librdpbridge.dylib and runtime-libraries.txt); the
 # Xcode phase macos/embed-rdp-engine.sh copies it into Contents/Frameworks. Without it the app
-# still builds and only the remote desktop is missing.
+# still builds and only the remote desktop and Android's screen (with its clipboard sync and files)
+# are missing.
 #
 # Xcode signs ad hoc. With DEVELOPER_ID the app is re-signed with that identity and the hardened
 # runtime, nested code first; that needs an unlocked keychain (a GUI session, not plain SSH).

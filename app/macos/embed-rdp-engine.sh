@@ -3,7 +3,7 @@
 # RemoteSurface's embed-native.sh does. They are built outside Xcode by RemoteSurface's
 # native/build-macos.sh (at the RemoteSurface commit pubspec.yaml names); RUNGIC_RDP_NATIVE is its
 # output folder (native/bridge/build). Without it the app builds and runs, and only the remote
-# desktop is missing.
+# desktop and Android's screen (with its clipboard sync and files) are missing.
 set -euo pipefail
 native=${RUNGIC_RDP_NATIVE:-}
 if [[ -z "$native" ]]; then

@@ -6,7 +6,8 @@
 # xcframework per library, each with an arm64 device slice and an arm64 simulator slice, and
 # runtime-frameworks.txt naming them. Dart and the plugin load the engine at run time, so the
 # Runner links none of it. Without RUNGIC_RDP_NATIVE the app builds and runs, and only the remote
-# desktop and Android's screen are missing (the page says the engine is not in this app).
+# desktop and Android's screen (with its clipboard sync and files) are missing (the page says the
+# engine is not in this app).
 set -euo pipefail
 native=${RUNGIC_RDP_NATIVE:-}
 if [[ -z "$native" ]]; then
