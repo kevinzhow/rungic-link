@@ -17,8 +17,7 @@ It works on the local network, or at an address you type (for example over a VPN
 The phone can be:
 
 - a rooted phone with the Rungic image: the gateway runs on the phone itself;
-- an ordinary Android phone without root: the gateway runs on another Linux computer (gateway mode, not in this
-  repository yet).
+- an ordinary Android phone without root: the gateway runs on another Linux computer.
 
 What each can do is in [The gateway and Rungic](#the-gateway-and-rungic).
 
@@ -47,11 +46,15 @@ services. There are two setups:
   services only. While the phone is plugged into the gateway's computer over USB, that connection
   goes through the cable (an `adb reverse` port); otherwise it goes over the network.
 
-**Gateway mode is not in this repository yet.** The gateway here is the one that runs on the phone
-itself; the gateway side of gateway mode is still on branches of the Rungic repository
-(`alice/rl-gateway-mode` and the branches built on it) and is being moved here. Its design is Rungic
-docs/126 (branch `alice/rl-nonroot-services`) and docs/127 (branch `alice/rl-gateway-screen`); the
-docs/127 on Rungic's main branch is a different document.
+The gateway side of gateway mode is in this repository:
+
+- `gateway/rungic_link/phone_link.py`: the phone's link to the gateway. The gateway loads it only when
+  `RUNGIC_PHONE_LINK` is set.
+- Its tests: `gateway/tests/test_phone_link.py`, and the gateway-mode tests in
+  `gateway/tests/test_rungic_link.py` and `app/test/gateway_mode_test.dart`.
+- What the gateway tells the apps about the phone in gateway mode: [docs/123 §10](docs/123-rungic-link.md).
+
+The helper app, and the design of its link to the gateway, are in Rungic.
 
 What each kind of phone can do ("not tried" means there is no record of a test through the
 gateway yet):
@@ -78,12 +81,17 @@ Gateway mode was tested on 2026-12-23 with an unrooted Moto X70 Air Pro (Android
 enforcing) and a Linux home server as the gateway; the rooted setup on a Moto G100 with the Rungic
 image.
 
-The components the gateway uses are found where Rungic installs them: `rungic_platform_transport`
-(texts, device state and files), `cellular_audio` (calls and their sound, through Rungic's
-CallDaemon), `rungic-remote` (the Linux desktop's RDP host) and `rungic-android-host` (Android's
-screen, its clipboard and rotation). In gateway mode, Rungic's `rungic-gateway` (on the branches
-above) runs the gateway on the other computer and names the services' token in
-`RUNGIC_SERVICES_TOKEN_FILE` (Rungic docs/126 §3). The push relay's address and certificate pin come
+The components the gateway uses are found where Rungic installs them:
+
+- `rungic_platform_transport`: texts, device state and files;
+- `cellular_audio`: calls and their sound, through Rungic's CallDaemon;
+- `rungic-remote`: the Linux desktop's RDP host;
+- `rungic-android-host`: Android's screen, its clipboard and rotation.
+
+In gateway mode, Rungic's host tool `rungic-gateway` runs the gateway on the other computer. It sets
+`RUNGIC_PHONE_LINK` and names the services' token in `RUNGIC_SERVICES_TOKEN_FILE` (Rungic docs/126 §3).
+
+The push relay's address and certificate pin come
 from `/usr/share/rungic-link/push.json` or from `~/.config/rungic-link/config.json`; with neither, the
 gateway sends no pushes. Rungic's main branch installs no `push.json`.
 

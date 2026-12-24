@@ -10,11 +10,14 @@ within 10 minutes pause pairing from that source for 10 minutes.
 One pairing at a time: a pair.begin from another computer is told `busy`, but a newer pair.begin
 from the computer already pairing (the same certificate) supersedes its older attempt, whose
 connection may be dead without the phone knowing: the older one is told `superseded` and closed,
-its Confirmer request ends, and it does not count as a failure.
+its Confirmer request ends, and it does not count as a failure. A computer that goes away after
+pair.reveal (before or after its pair.confirm) ends its request at once.
 
 The phone-side confirmation is a Confirmer: gateway.py's control socket hands it to whoever holds
 pairing mode there, the 连接电脑 page of the Agent app's settings (pairing_page.py) or the
-`rungic-link pair` command line, without touching this module.
+`rungic-link pair` command line, without touching this module. In 网关模式 (docs/123 §10) the
+phone's helper is the Confirmer whenever it is connected (phone_link.py); `rungic-link pair` comes
+first while it is open.
 """
 import asyncio
 import base64
@@ -26,7 +29,7 @@ import time
 from dataclasses import dataclass
 
 from .identity import cert_id, check_certificate
-from .protocol import GRANTS, FramingError, LinkError, check_request, error, ok, read_frame
+from .protocol import FramingError, LinkError, check_request, error, ok, read_frame
 
 LABEL = b'rungic-link-pair-v1'
 TIMEOUT_S = 120
@@ -38,9 +41,11 @@ ENDINGS = ('rejected', 'timeout', 'left', 'superseded')
 PLATFORMS = ('macos', 'windows', 'linux', 'android', 'ios', 'other')
 
 
-def pair_code(phone_id, mac_id, n_p, n_m):
-    """§4 step 5: the six digits both sides show. Ids are the 32-byte digests, nonces 32 raw bytes."""
-    digest = hashlib.sha256(LABEL + phone_id + mac_id + n_p + n_m).digest()
+def pair_code(phone_id, mac_id, n_p, n_m, label=LABEL):
+    """§4 step 5: the six digits both sides show. Ids are the 32-byte digests, nonces 32 raw bytes.
+    `label`: Link's pairing keeps the default; 网关模式's 登记 (phone_link.py) has its own, so the two
+    never show the same digits."""
+    digest = hashlib.sha256(label + phone_id + mac_id + n_p + n_m).digest()
     return f'{int.from_bytes(digest[:4], "big") % 1000000:06d}'
 
 
@@ -151,11 +156,13 @@ def outcome(decision):
 
 
 async def serve(gateway, reader, write, source):
-    """One rl-pair/1 connection. `gateway` gives: phone_id (hex), name, confirmer (None: not in
-    pairing mode), lockout, pairing_claim(computer_id, supersede) -> a claim or None (busy) and
-    pairing_release(claim) (one pairing at a time; supersede() is called when a newer attempt of
-    the same computer takes the claim over), paired(der, name, platform, grants) and pair_timeout.
-    Returns when the connection should close."""
+    """One rl-pair/1 connection. `gateway` gives: phone_id (hex), name, pair_confirmer() (the Confirmer
+    of a new pairing, or raises the LinkError why there is none: not_pairing when the phone is not in
+    pairing mode), pairing_open(), offered (the grants a pairing offers), lockout,
+    pairing_claim(computer_id, supersede) -> a claim or None (busy) and pairing_release(claim) (one
+    pairing at a time; supersede() is called when a newer attempt of the same computer takes the
+    claim over), paired(der, name, platform, grants) and pair_timeout. Returns when the connection
+    should close."""
     loop = asyncio.get_running_loop()
     state = {}                 # name, platform, der, computer, commit, n_p, then code and decision
     decision = frame_task = claim = None
@@ -213,13 +220,11 @@ async def serve(gateway, reader, write, source):
             try:
                 if op == 'info':
                     await write(ok(request_id, v=1, product='rungic-link', name=gateway.name,
-                                   phoneId=gateway.phone_id, pairing=gateway.confirmer is not None))
+                                   phoneId=gateway.phone_id, pairing=gateway.pairing_open()))
                 elif op == 'pair.begin':
                     if state:
                         raise LinkError('invalid', 'pairing already begun on this connection')
-                    confirmer = gateway.confirmer
-                    if confirmer is None:
-                        raise LinkError('not_pairing', "the phone's pairing page is not open")
+                    confirmer = gateway.pair_confirmer()
                     left = gateway.lockout.remaining(source)
                     if left:
                         raise LinkError('busy', f'too many failed pairings; try again in {int(left // 60) + 1} min')
@@ -243,7 +248,7 @@ async def serve(gateway, reader, write, source):
                         return
                     computer = state['computer']
                     state['code'] = pair_code(bytes.fromhex(gateway.phone_id), bytes.fromhex(computer), state['n_p'], n_m)
-                    request = PairingRequest(state['name'], state['platform'], computer, state['code'], GRANTS)
+                    request = PairingRequest(state['name'], state['platform'], computer, state['code'], gateway.offered)
                     state['request'] = request
                     decision = asyncio.ensure_future(state['confirmer'].confirm(request))
                     shown = True
@@ -251,18 +256,25 @@ async def serve(gateway, reader, write, source):
                 elif op == 'pair.confirm':
                     if decision is None:
                         raise LinkError('invalid', 'pair.confirm comes after pair.reveal')
-                    # Not decided in time, or failed: outcome() says None.
-                    await asyncio.wait({decision, superseded}, timeout=max(0.0, deadline - loop.time()),
-                                       return_when=asyncio.FIRST_COMPLETED)
+                    # While the phone decides, the computer going away (or sending anything) ends the
+                    # request at once: the phone's confirmation closes and the next computer can pair.
+                    # Before, it held the pairing until the timeout. A newer attempt of the same
+                    # computer still supersedes this one.
+                    frame_task = asyncio.ensure_future(read_frame(reader))
+                    done, _ = await asyncio.wait({decision, superseded, frame_task},
+                                                 timeout=max(0.0, deadline - loop.time()),
+                                                 return_when=asyncio.FIRST_COMPLETED)
                     if superseded.done():
                         await give_way(request_id)
                         return
-                    grants = outcome(decision)
+                    if decision not in done and frame_task in done:
+                        return             # not paired ('left'): finished() below tells the phone
+                    grants = outcome(decision)     # None: 不一致, not decided in time, or failed
                     if grants is None:
                         reason = 'rejected' if decision.done() else 'timeout'
                         await write(error(request_id, 'rejected', 'not confirmed on the phone'))
                         return
-                    grants = [g for g in GRANTS if g in grants]
+                    grants = [g for g in gateway.offered if g in grants]
                     gateway.paired(state['der'], state['name'], state['platform'], grants)
                     succeeded = True
                     gateway.lockout.succeed(source)

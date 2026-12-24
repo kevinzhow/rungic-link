@@ -5,11 +5,14 @@ phone is stood in for (an SMS store, a call list, CallDaemon's audio, the deskto
 Not a test: test/fixtures/gateway.py is the automated one.
 
     python3 test/fixtures/demo_gateway.py STATE_DIR [--port 47390] [--name G100] [--rdp HOST:PORT --rdp-cert PEM] [--confirm-after S]
+                                          [--grants sms,calls] [--phone-link up|down]
 
 It listens on 127.0.0.1 (an emulator reaches it as 10.0.2.2), keeps its identity and paired
 computers in STATE_DIR (pair once, restart freely; two state folders, two ports and two --name are two
 phones), and confirms every pairing with sms, calls and
-desktop (printing the six digits). A control port on 127.0.0.1 (the listening port + 9) takes one
+desktop (printing the six digits), or with --grants alone (a phone whose person did not allow
+desktop). --phone-link makes it a 网关模式 gateway, one on another host (docs/123 §10): `hello`
+carries `phoneLink` in that state. A control port on 127.0.0.1 (the listening port + 9) takes one
 line per connection:
 
     sms <from> <text…>    a text arrives (sms.received within a second)
@@ -46,6 +49,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'gateway'))
 from rungic_link import events, pairing  # noqa: E402
+from rungic_link import gateway as gateway_module  # noqa: E402
 from rungic_link.backends import CallBackend, DesktopBackend, DeviceBackend, SmsBackend, certificate_sha256  # noqa: E402
 from rungic_link.gateway import Backends, Gateway  # noqa: E402
 from rungic_link.identity import Paths  # noqa: E402
@@ -246,6 +250,31 @@ class Printing(pairing.AutoConfirmer):
         print(json.dumps({'finished': request.code, 'paired': paired, 'at': time.strftime('%H:%M:%SZ', time.gmtime())}), flush=True)
 
 
+class PhoneLinkHello:
+    """A control connection's writer whose `hello` carries 网关模式's phoneLink (docs/123 §10)."""
+
+    def __init__(self, write, field):
+        self.write, self.field = write, field
+
+    async def __call__(self, obj):
+        if obj.get('event') == 'hello':
+            obj = {**obj, 'phoneLink': self.field}
+        await self.write(obj)
+
+    def __getattr__(self, name):
+        return getattr(self.write, name)
+
+
+def gateway_mode(state):
+    """Every control connection from now on says the gateway's link to the phone is [state]."""
+    field = {'state': state, 'via': 'wifi' if state == 'up' else None, 'since': int(time.time() * 1000), 'host': None}
+    init = gateway_module.CtlSession.__init__
+
+    def with_phone_link(self, gateway, peer_id, reader, write):
+        init(self, gateway, peer_id, reader, PhoneLinkHello(write, field))
+    gateway_module.CtlSession.__init__ = with_phone_link
+
+
 class AdbPush:
     """The relay client's interface (push.RelayClient), delivering to an emulator through adb."""
     pin = 'adb'
@@ -318,7 +347,13 @@ def main():
                         help='deliver pushes to this emulator through adb (FCM\'s broadcast), not the relay')
     parser.add_argument('--confirm-after', type=float, default=0.0, metavar='SECONDS',
                         help='the phone confirms a pairing this long after showing its digits')
+    parser.add_argument('--grants', default='sms,calls,desktop',
+                        help='what the phone allows a computer that pairs, comma-separated (sms,calls: no desktop)')
+    parser.add_argument('--phone-link', choices=('up', 'down'), default=None,
+                        help='a 网关模式 gateway (docs/123 §10): hello carries phoneLink in this state')
     args = parser.parse_args()
+    if args.phone_link:
+        gateway_mode(args.phone_link)
     root = Path(args.state)
     phone = Phone()
     sms = SmsBackend(module=phone)
@@ -335,7 +370,7 @@ def main():
     gateway = Gateway(Paths(root / 'config', root / 'state', root / 'run'), backends, name=args.name,
                       host='127.0.0.1', port=args.port, rdp=rdp or ('127.0.0.1', 9), sources=sources, control=False,
                       push_client=AdbPush(args.push_adb) if args.push_adb else None)
-    gateway.confirmer = Printing(after=args.confirm_after, grants=['sms', 'calls', 'desktop'])
+    gateway.confirmer = Printing(after=args.confirm_after, grants=[g for g in args.grants.split(',') if g])
     threading.Thread(target=control, args=(phone, args.port + 9), daemon=True).start()
     loop = asyncio.new_event_loop()
     loop.run_until_complete(gateway.start())

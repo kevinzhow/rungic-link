@@ -196,12 +196,19 @@ class _LinkShellState extends State<LinkShell> {
   );
 }
 
-/// The phone's state in one line: how it is reached, the battery, the network.
+/// The host a 网关模式 gateway runs on: its address as the person typed it (docs/123 §2), not shortened.
+String gatewayHost(PhoneLink link) => link.endpoint?.host ?? link.phone?.addresses.firstOrNull?.host ?? '';
+
+/// The phone's state in one line: how it is reached, the battery, the network. In 网关模式
+/// (docs/123 §10) the gateway's host instead of the route, and when the phone is not connected to it, that.
 String statusLine(PhoneLink link) {
   final device = link.device;
+  final gateway = link.gatewayLink;
   return switch (link.status) {
+    LinkStatus.online when gateway != null && !gateway.up =>
+      '经 ${gatewayHost(link)} · ${phoneName(link.phone?.name)} 没连上 ${gatewayHost(link)}',
     LinkStatus.online => [
-      routeLabel(link.endpoint?.route),
+      gateway != null ? '经 ${gatewayHost(link)}' : routeLabel(link.endpoint?.route),
       if (device?.battery case final b?) '电量 $b%${device?.charging == true ? '，正在充电' : ''}',
       if (device?.network case final n?) switch (n) { 'wifi' => 'Wi-Fi', 'cellular' => '移动网络', _ => '手机没有网络' },
     ].where((part) => part.isNotEmpty).join(' · '),
@@ -326,14 +333,33 @@ class PhoneMenuButton extends StatelessWidget {
   }
 }
 
-/// The phone is not reachable: say so, with 重试 (the link retries by itself too).
+/// The phone is not reachable: say so, with 重试 (the link retries by itself too). In 网关模式 the
+/// gateway may be reachable while the phone is not connected to it: what stops, and how it comes back.
 class OfflineNotice extends StatelessWidget {
   const OfflineNotice({required this.link, super.key});
 
   final PhoneLink link;
 
+  /// The words of the notice while a 网关模式 gateway has no phone (null otherwise).
+  static String? gatewayDown(PhoneLink link, {DateTime? now}) {
+    final gateway = link.gatewayLink;
+    if (link.status != LinkStatus.online || gateway == null || gateway.up) return null;
+    final phone = phoneName(link.phone?.name);
+    final host = gatewayHost(link);
+    final minutes = gateway.since == null ? null : (now ?? DateTime.now()).difference(gateway.since!).inMinutes;
+    final when = minutes == null || minutes < 1 ? '断开了' : '断开 $minutes 分钟了';
+    return '$phone 和 $host $when：短信、电话、通话声音都停着，来电这台电脑也收不到。'
+        '$phone 连回能到 $host 的 Wi-Fi，或者插回 $host，就会自己恢复。';
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (gatewayDown(link) case final words?) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: RungicTokens.spaceM),
+        child: RNotice(words, tone: RTone.attention),
+      );
+    }
     if (link.status != LinkStatus.offline) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(bottom: RungicTokens.spaceM),

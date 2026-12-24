@@ -90,8 +90,8 @@ def test_framing_rejects_bad_lines_and_requests():
         with pytest.raises(protocol.LinkError) as caught:
             protocol.check_request(bad)
         assert caught.value.code == 'invalid'
-    assert protocol.grant_for('sms.send') == 'sms' and protocol.grant_for('call.mute') == 'calls'
-    assert protocol.grant_for('desktop.session') == 'desktop' and protocol.grant_for('device.status') is None
+    assert protocol.grants_for('sms.send') == ('sms',) and protocol.grants_for('call.mute') == ('calls',)
+    assert protocol.grants_for('android.wake') == ('android',) and protocol.grants_for('device.status') == ()
 
 
 # ---- SMS ------------------------------------------------------------------------------------------
@@ -268,6 +268,95 @@ def test_call_ops_map_to_call_daemon_requests_and_errors():
             calls.dial('112' if code == 'emergency' else '10000')
         assert caught.value.code == code
     assert calls.tracker.outgoing == []                  # a refused dial leaves no expectation behind
+
+
+class UnlistedCellular(FakeCellular):
+    """CallDaemon placing the call while its list stays empty and Android's call state is off hook
+    (a dial through a gateway on another host, 2026-12-23: placed, never shown); [fail_after_dial]: the
+    status requests after the dial fail."""
+
+    def __init__(self, fail_after_dial=False):
+        super().__init__()
+        self.phone_state, self.fail_after_dial, self.dialed = 0, fail_after_dial, False
+
+    def request(self, op, **fields):
+        if op == 'status' and self.dialed and self.fail_after_dial:
+            self.requests.append({'op': op})
+            raise OSError('the phone link is down')
+        reply = super().request(op, **fields)
+        if op == 'dial':
+            self.calls.clear()
+            self.phone_state, self.dialed = 2, True
+        if op == 'status':
+            reply['phoneState'], reply['callStates'], reply['mode'] = self.phone_state, 'precise', 'shell'
+        return reply
+
+
+# covers: desktop.rungic-link/E5
+def test_the_call_log_tells_a_listed_dial_from_an_unlisted_one_and_never_names_the_number(caplog):
+    caplog.set_level(logging.INFO, logger='rungic-link')
+    calls = backends.CallBackend(module=FakeCellular(), sleep=lambda s: None)
+    result, _ = calls.dial('13800000000')
+    assert result['call']['id'] == 'c-out'
+    assert 'call.dial: accepted; listed after' in caplog.text and 'calls: c-out out dialing' in caplog.text
+    caplog.clear()
+    fake = UnlistedCellular()
+    calls = backends.CallBackend(module=fake, sleep=lambda s: None, dial_wait=0.0)
+    assert calls.dial('13800000000')[0] == {'call': None}
+    assert 'call.dial: accepted, but no new call was listed within 0 s' in caplog.text
+    unlisted = 'Android has a call (call state 2) but the call backend lists none (call states: precise, mode: shell)'
+    assert caplog.text.count(unlisted) == 1
+    calls.status()
+    assert caplog.text.count(unlisted) == 1              # once, until it changes
+    fake.phone_state = 0
+    calls.status()
+    assert 'the call backend lists what Android has again' in caplog.text
+    # an accepted dial whose status then fails is still a placed call, not an error
+    caplog.clear()
+    calls = backends.CallBackend(module=UnlistedCellular(fail_after_dial=True), sleep=lambda s: None, dial_wait=0.0)
+    assert calls.dial('13800000000')[0] == {'call': None}
+    assert 'status failed: unavailable (call backend: OSError)' in caplog.text
+    assert '13800000000' not in caplog.text and '00000000' not in caplog.text
+
+
+# covers: desktop.rungic-link/E5
+def test_a_failing_poller_is_logged_once_and_again_when_it_works():
+    class Flaky(events.Poller):
+        interval = 0
+
+        def __init__(self):
+            self.n = 0
+
+        def poll(self):
+            self.n += 1
+            if self.n <= 3:
+                raise protocol.LinkError('unavailable', 'call backend: OSError')
+            return []
+
+    flaky, records = Flaky(), []
+    handler = logging.Handler()
+    handler.emit = records.append
+    logger = logging.getLogger('rungic-link')
+    logger.addHandler(handler)
+    level = logger.level
+    logger.setLevel(logging.DEBUG)
+
+    async def go():
+        task = asyncio.ensure_future(flaky.run(lambda event: None))
+        while flaky.n < 6:
+            await asyncio.sleep(0.01)
+        task.cancel()
+    try:
+        asyncio.run(go())
+    finally:
+        logger.removeHandler(handler)
+        logger.setLevel(level)
+    said = [(r.levelname, r.getMessage()) for r in records if r.getMessage().startswith('Flaky')]
+    assert said[0] == ('WARNING', 'Flaky: failing: LinkError unavailable')
+    assert [level for level, _ in said[1:3]] == ['DEBUG', 'DEBUG']
+    assert said[3][0] == 'INFO' and said[3][1].startswith('Flaky: works again after') and len(said) == 4
+    assert events.CallPoller.failure(protocol.LinkError('unavailable', 'call backend: OSError')) == \
+        'unavailable (call backend: OSError)'
 
 
 # covers: desktop.rungic-link/E5
@@ -512,7 +601,7 @@ class AndroidPhone:
         if data['op'] == 'display-wake':
             answer = self.woke or {**self.state, 'woke': True}
         else:
-            answer = {'display-state': self.state, 'screen-start': self.started}[data['op']]
+            answer = {'display-state': self.state, 'screen-start': self.started, 'keyguard-key': {'locked': False}}[data['op']]
         if isinstance(answer, Exception):
             raise answer
         return answer
@@ -561,6 +650,95 @@ def test_android_is_listed_with_its_state_only_for_a_computer_granted_it(state, 
     assert desktop.screens(['sms', 'desktop'])['screens'] == [{'id': 'desktop', 'name': '我的桌面', 'kind': 'linux'}]
     assert desktop.screens(['desktop', 'android'])['screens'][1] == {'id': 'android', 'name': 'Android', 'kind': 'android',
                                                                      'state': expected}
+
+
+# covers: desktop.rungic-link-android/E1
+def test_android_alone_lists_only_android_and_a_gateway_without_rungic_remote_has_no_linux_desktop():
+    """Each screen needs its own grant (docs/124 §3): `android` alone is enough for Android's; the
+    Linux desktop needs `desktop` and rungic-remote (a 网关模式 gateway has none)."""
+    desktop = backends.DesktopBackend(module=AndroidPhone())
+    android = {'id': 'android', 'name': 'Android', 'kind': 'android', 'state': 'awake'}
+    assert desktop.screens(['android'])['screens'] == [android]
+    assert desktop.screens(['desktop', 'android'], linux=False)['screens'] == [android]
+    assert desktop.screens(['desktop'], linux=False)['screens'] == []
+    assert protocol.allowed(protocol.grants_for('desktop.screens'), ['android'])
+    assert protocol.allowed(protocol.STREAM_GRANT[protocol.ALPN_RDP], ['android'])
+    assert not protocol.allowed(protocol.grants_for('desktop.unlock'), ['sms', 'calls'])
+    assert not protocol.allowed(protocol.grants_for('android.wake'), ['desktop'])
+    assert protocol.allowed((), [])
+
+
+# covers: desktop.rungic-link-gateway-mode/E8
+@pytest.mark.parametrize('display, longest, picture', [
+    ((1264, 2780), 1920, (872, 1920)),       # X70, lan: the session scrcpy sent 2026-12-23 03:51Z
+    ((1264, 2780), 1600, (728, 1600)),       # X70, mesh
+    ((1080, 2400), 1920, (864, 1920)),       # G100: PROFILES
+    ((1080, 2400), 1600, (720, 1600)),
+    ((2780, 1264), 1920, (1920, 872)),       # a landscape display
+    ((720, 1280), 1920, (720, 1280)),        # within the limit: as it is
+    ((1083, 1915), 1920, (1080, 1912)),      # round8: the longer side down, the shorter to the nearest
+])
+def test_the_android_picture_is_the_size_scrcpy_sends_for_the_display(display, longest, picture):
+    assert backends.scrcpy_size(*display, longest) == picture
+
+
+def test_the_g100_profiles_are_scrcpys_size_of_its_display():
+    for name, profile in backends.PROFILES.items():
+        assert backends.scrcpy_size(1080, 2400, backends.LONGEST[name]) == (profile['width'], profile['height'])
+
+
+# covers: desktop.rungic-link-gateway-mode/E8
+def test_in_gateway_mode_android_needs_the_phone_plugged_in_here_and_has_its_own_size_host_and_unit(home, tmp_path,
+                                                                                                     monkeypatch, caplog):
+    """docs/123 §10: Rungic's `rungic-gateway serve` names the instance's screen Host (host.json, port,
+    unit), the cable follower's cable.json and the user's runtime folder; Android's screen is refused with
+    what to do while the phone is not plugged in here, and is the size scrcpy sends for its display."""
+    root, paths = home
+    config, der = desktop_config(tmp_path)              # stands for the instance's screen/host.json
+    cable = tmp_path / 'cable.json'
+    port = 47390
+    unit = f'rungic-gateway-screen@{port}.service'      # the instance's screen unit, as rungic-gateway names it
+    started = []
+
+    def run(argv, **kwargs):
+        started.append((argv, (kwargs.get('env') or {}).get('XDG_RUNTIME_DIR')))
+        return Ran.Done(0)
+    environ = {backends.HOST_CONFIG_ENV: str(config / 'host.json'), backends.HOST_PORT_ENV: str(port + 1),
+               backends.HOST_UNIT_ENV: unit, backends.CABLE_ENV: str(cable),
+               backends.USER_RUNTIME_ENV: '/run/user/1000'}
+    phone = AndroidPhone()
+    clock = Clock()
+    desktop = backends.DesktopBackend(config=tmp_path / 'no-rungic-remote', run=run, module=phone, environ=environ,
+                                      sleep=clock.sleep, clock=clock)
+    asked = []
+    monkeypatch.setattr(backends.DesktopBackend, 'answers', staticmethod(lambda address: asked.append(address) or len(asked) > 1))
+    for found in (None, {'adb': '/usr/bin/adb', 'serial': None, 'screen': None},
+                  {'adb': '/usr/bin/adb', 'serial': 'SERIAL-A', 'screen': None},
+                  {'adb': '/usr/bin/adb', 'serial': 'SERIAL-A', 'screen': {'port': '41001'}}):
+        cable.unlink(missing_ok=True)
+        if found:
+            cable.write_text(json.dumps(found))
+        for call in (lambda: desktop.session('android'), lambda: desktop.start_android('lan')):
+            with pytest.raises(protocol.LinkError) as caught:
+                call()
+            assert caught.value.code == 'unavailable' and '插着数据线' in caught.value.message
+    assert phone.requests == [] and started == [] and asked == []
+    cable.write_text(json.dumps({'adb': '/usr/bin/adb', 'serial': 'SERIAL-A',
+                                 'screen': {'port': 41001, 'width': 1264, 'height': 2780}}))
+    login = {'username': 'rungic', 'password': 'secret-pw', 'certSha256': hashlib.sha256(der).hexdigest()}
+    assert desktop.session('android') == {**login, 'width': 872, 'height': 1920, 'scalePercent': 100, 'state': 'awake'}
+    assert started == [(['systemctl', '--user', 'start', unit], '/run/user/1000')]
+    assert set(asked) == {('127.0.0.1', port + 1)}
+    assert desktop.session('android', 'mesh') == {**login, 'width': 728, 'height': 1600, 'scalePercent': 100, 'state': 'awake'}
+    cable.write_text(json.dumps({'adb': '/usr/bin/adb', 'serial': 'SERIAL-A', 'screen': {'port': 41001}}))
+    with caplog.at_level(logging.WARNING, logger='rungic-link'):
+        assert desktop.session('android')['width'] == 864
+    assert any('display size is not known' in r.getMessage() for r in caplog.records)
+    desktop.start_android('mesh')
+    assert phone.requests[-1] == {'op': 'screen-start', 'profile': 'mesh'}
+    # rl-rdp's Android streams go to this Host's port
+    assert make_gateway(paths, Backends(desktop=desktop)).android_rdp == ('127.0.0.1', port + 1)
+    assert make_gateway(paths, Backends(desktop=backends.DesktopBackend(environ={}))).android_rdp == backends.ANDROID_HOST
 
 
 # covers: desktop.rungic-link-android/E3
@@ -956,6 +1134,49 @@ def test_control_events_name_their_request_and_a_late_answer_is_told_it_is_gone(
         second.close()
 
 
+# covers: desktop.rungic-link/E1
+def test_a_computer_that_leaves_while_the_phone_decides_frees_the_pairing(home):
+    root, paths = home
+
+    class Showing(pairing.Confirmer):
+        def __init__(self):
+            self.shown, self.withdrawn, self.ended = [], [], []
+
+        async def confirm(self, request):
+            self.shown.append(request.name)
+            try:
+                await asyncio.sleep(3600)
+            except asyncio.CancelledError:
+                self.withdrawn.append(request.name)
+                raise
+
+        def finished(self, request, paired, reason=None):
+            self.ended.append((request.name, paired, reason))
+
+    confirmer = Showing()
+    gateway = make_gateway(paths, confirmer=confirmer)            # the real 120 s to decide
+    with Running(gateway) as running:
+        client = Client(root / 'computer')
+        connection = client.connect(running.where, protocol.ALPN_PAIR, certificate=False)
+        n_m = os.urandom(32)
+        connection.send({'id': 2, 'op': 'pair.begin', 'name': 'left', 'platform': 'linux',
+                         'cert': base64.b64encode(client.identity.der).decode(), 'commit': pairing.commitment(n_m)})
+        assert connection.receive()['ok']
+        connection.send({'id': 3, 'op': 'pair.reveal', 'nonce': n_m.hex()})
+        assert connection.receive()['ok']
+        connection.send({'id': 4, 'op': 'pair.confirm'})
+        started = time.monotonic()
+        while not confirmer.shown and time.monotonic() - started < 5:
+            time.sleep(0.02)
+        connection.close()                       # the computer gives up while the phone shows the code
+        while not confirmer.ended and time.monotonic() - started < 5:
+            time.sleep(0.02)
+        assert confirmer.ended == [('left', False, 'left')] and confirmer.withdrawn == ['left']
+        gateway.confirmer = pairing.AutoConfirmer()
+        assert Client(root / 'next').pair(running.where, 'next')['grants']      # not “another computer is pairing”
+        assert [peer['name'] for peer in PeerStore(paths.peers).all()] == ['next']
+
+
 # covers: desktop.rungic-link/E3
 def test_control_framing_errors_and_heartbeat(home):
     root, paths = home
@@ -1175,6 +1396,79 @@ def test_rdp_bytes_reach_the_host_and_need_the_desktop_grant(home, caplog):
         with pytest.raises(LinkFailure) as caught:
             linux_only.stream(running.where, protocol.ALPN_RDP, {'screen': 'android'})
         assert caught.value.code == 'not_granted' and len(phone.requests) == 2
+
+
+# covers: desktop.rungic-link-android/E1
+def test_a_computer_allowed_only_android_opens_android_over_rl_ctl_and_rl_rdp(home, tmp_path, monkeypatch):
+    """网关模式, where the phone offers no 远程桌面 (2026-12-23): a computer the phone allowed
+    「Android 画面」 alone opens Android's screen: desktop.screens, desktop.session, desktop.unlock and
+    rl-rdp take `android` for it. The Linux desktop stays `desktop`'s."""
+    root, paths = home
+    config, der = desktop_config(tmp_path)
+    echo = socket.create_server(('127.0.0.1', 0))
+
+    def serve():
+        conn, _ = echo.accept()
+        with conn:
+            while data := conn.recv(65536):
+                conn.sendall(data)
+    threading.Thread(target=serve, daemon=True).start()
+    phone = AndroidPhone()
+    monkeypatch.setattr(backends.DesktopBackend, 'answers', staticmethod(lambda address: True))
+    desktop = backends.DesktopBackend(config=config, run=Ran([]), module=phone, environ={})
+    gateway = make_gateway(paths, Backends(desktop=desktop), confirmer=pairing.AutoConfirmer(grants=['android']),
+                           android_rdp=echo.getsockname())
+    with Running(gateway) as running, echo:
+        client = Client(root / 'computer')
+        assert client.pair(running.where, 'laptop')['grants'] == ['android']
+        connection, hello = client.control(running.where)
+        assert hello['grants'] == ['android']
+        assert client.request(connection, 1, 'desktop.screens')['screens'] == [
+            {'id': 'android', 'name': 'Android', 'kind': 'android', 'state': 'awake'}]
+        session = client.request(connection, 2, 'desktop.session', screen='android')
+        assert session['username'] == 'rungic' and session['certSha256'] == hashlib.sha256(der).hexdigest()
+        assert client.request(connection, 3, 'desktop.unlock', key='1')['locked'] is False
+        assert phone.requests[-1] == {'op': 'keyguard-key', 'key': '1'}
+        with pytest.raises(LinkFailure) as caught:
+            client.request(connection, 4, 'desktop.session', screen='desktop')
+        assert caught.value.code == 'not_granted'
+        stream, reply = client.stream(running.where, protocol.ALPN_RDP, {'screen': 'android'})
+        assert reply == {'ok': True}
+        # Sent and read in this one thread: an SSL socket used by two threads at once can fail a read with
+        # BlockingIOError. 50 kB fit in the loopback buffers on the way, so nothing waits for the reader.
+        payload = os.urandom(50000)
+        got = bytearray(stream.take_rest())
+        stream.sock.sendall(payload)
+        while len(got) < len(payload):
+            got += stream.sock.recv(65536)
+        assert bytes(got) == payload and phone.requests[-1] == {'op': 'screen-start', 'profile': 'lan'}
+        stream.close()
+        with pytest.raises(LinkFailure) as caught:
+            client.stream(running.where, protocol.ALPN_RDP, {'screen': 'desktop'})
+        assert caught.value.code == 'not_granted'
+        connection.close()
+
+
+# covers: desktop.rungic-link-android/E1
+def test_a_gateway_without_rungic_remote_has_no_linux_desktop_even_for_a_computer_allowed_it(home, tmp_path):
+    """A computer paired while rungic-remote was installed keeps its `desktop` grant; once the gateway
+    offers no desktop (offered_grants), it lists only Android and the Linux desktop is not_found."""
+    root, paths = home
+    desktop = backends.DesktopBackend(config=desktop_config(tmp_path)[0], run=Ran([]), module=AndroidPhone(), environ={})
+    gateway = make_gateway(paths, Backends(desktop=desktop), confirmer=pairing.AutoConfirmer(grants=['desktop', 'android']))
+    with Running(gateway) as running:
+        client = Client(root / 'computer')
+        client.pair(running.where, 'paired with rungic-remote')
+        gateway.offered = ('sms', 'calls', 'android')
+        connection, hello = client.control(running.where)
+        assert [s['id'] for s in client.request(connection, 1, 'desktop.screens')['screens']] == ['android']
+        with pytest.raises(LinkFailure) as caught:
+            client.request(connection, 2, 'desktop.session', screen='desktop')
+        assert caught.value.code == 'not_found' and 'rungic-remote' in caught.value.message
+        with pytest.raises(LinkFailure) as caught:
+            client.stream(running.where, protocol.ALPN_RDP, {'screen': 'desktop'})
+        assert caught.value.code == 'not_found'
+        connection.close()
 
 
 # covers: desktop.rungic-link/E6 desktop.rungic-link/E10
@@ -1726,3 +2020,65 @@ def test_gateway_sets_tcp_nodelay_on_tcp_sockets():
         return got
     res = asyncio.run(check())
     assert res['server'] != 0 and res['client'] != 0
+
+
+# covers: desktop.rungic-link-nonroot/E6
+def test_without_rungic_remote_a_pairing_offers_no_desktop(home):
+    """A gateway on another host (网关模式, docs/123 §10) has no phone desktop: its pairings
+    do not offer one, and a desktop confirmed anyway is not kept. Where rungic-remote is installed (the
+    G100) everything is offered, as before."""
+    root, paths = home
+    assert gateway_module.offered_grants(which=lambda name: "/usr/bin/" + name) == protocol.GRANTS
+    assert gateway_module.offered_grants(which=lambda name: None) == ("sms", "calls", "android")
+    assert make_gateway(paths).offered == protocol.GRANTS
+    confirmer = pairing.AutoConfirmer(grants=["sms", "calls", "desktop"])
+    with Running(make_gateway(paths, confirmer=confirmer, offered=gateway_module.offered_grants(lambda name: None))) as running:
+        paired = Client(root / "computer").pair(running.where, "build-host", "linux")
+    assert confirmer.requests[0].grants == ("sms", "calls", "android")
+    assert paired["grants"] == ["sms", "calls"]
+
+
+
+# covers: desktop.rungic-link-nonroot/E6
+def test_the_audio_relay_takes_the_services_tcp_socket(home, caplog):
+    """Under 有线/无线授权 rungic_services hands over a TCP socket (127.0.0.1 after the token's handshake),
+    not a unix one; the rl-audio relay takes either (an X70 through a gateway on another host,
+    2026-12-23: ValueError, a UNIX Domain Stream Socket was expected)."""
+    root, paths = home
+    caplog.set_level(logging.INFO, logger="rungic-link")
+    server = socket.create_server(("127.0.0.1", 0))
+    uplink, done = bytearray(), threading.Event()
+
+    def phone():
+        conn, _ = server.accept()
+        with conn:
+            conn.sendall(b"\x01\x02" * 480)
+            while len(uplink) < 1920 and (data := conn.recv(4096)):
+                uplink.extend(data)
+            done.set()
+    threading.Thread(target=phone, daemon=True).start()
+
+    class Calls(backends.CallBackend):
+        def open_audio(self, call_id):
+            return socket.create_connection(server.getsockname())
+    try:
+        with Running(make_gateway(paths, Backends(calls=Calls()), confirmer=pairing.AutoConfirmer())) as running:
+            client = Client(root / "computer")
+            client.pair(running.where, "laptop")
+            stream, reply = client.stream(running.where, protocol.ALPN_AUDIO, {"call": "call-1", **protocol.AUDIO_FORMAT})
+            assert reply["ok"] is True
+            downlink = bytearray(stream.take_rest())
+            while len(downlink) < 960:
+                downlink += stream.sock.recv(4096)
+            assert bytes(downlink) == b"\x01\x02" * 480
+            stream.sock.sendall(b"\x03\x04" * 960)
+            assert done.wait(5) and bytes(uplink[:1920]) == b"\x03\x04" * 960
+            stream.close()
+            deadline = time.monotonic() + 5
+            while "rl-audio for call call-1 ended by the" not in caplog.text and time.monotonic() < deadline:
+                time.sleep(0.05)
+    finally:
+        server.close()
+    # a call on 2026-12-23 left no trace of its sound: each relay's opening, start and end are logged
+    assert "rl-audio for call call-1: opening" in caplog.text and "rl-audio for call call-1: open" in caplog.text
+    assert "rl-audio for call call-1 ended by the" in caplog.text

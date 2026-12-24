@@ -282,6 +282,8 @@ String pairingProblem(Object error) => switch (error) {
   LinkError(code: 'busy', :final message) when message.startsWith('too many') => '手机暂停了配对（失败次数太多），10 分钟后再试。',
   LinkError(code: 'busy') => '手机正在和另一台设备配对，等它结束再试。',
   LinkError(code: 'superseded') => '这次配对已经由新的一次接替。',
+  // 网关模式 (docs/123 §10): pairing is always open, but only while the phone is connected to its gateway.
+  LinkError(code: 'unavailable') => '手机现在没连着网关，配不了：等它连回网关再试。',
   LinkError(code: 'rejected') => '手机上选了“不一致”或超时，没有配对。',
   LinkError(code: 'bad_commit') => '配对数据对不上，没有配对。',
   LinkError(code: 'wrong_phone') => '连上的不是同一台手机，没有配对。',
