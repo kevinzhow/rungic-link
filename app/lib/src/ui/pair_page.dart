@@ -215,7 +215,7 @@ class _PairPageState extends State<PairPage> {
             RField(
               controller: _address,
               label: '手机地址',
-              placeholder: '例如 198.51.100.26、g100.gateway.example 或 192.168.1.20',
+              placeholder: '例如 192.168.1.20、[fd00::20] 或手机的主机名',
               inputFormatters: [FilteringTextInputFormatter.deny(RegExp(r'\s'))],
               onChanged: (_) => setState(() {}),
               onSubmitted: (_) => typed == null ? null : _start(typed),
@@ -225,7 +225,7 @@ class _PairPageState extends State<PairPage> {
           ] else
             Align(
               alignment: Alignment.centerLeft,
-              child: RPillButton(label: '用地址或组网名连接', onPressed: () => setState(() => _typing = true)),
+              child: RPillButton(label: '用地址或主机名连接', onPressed: () => setState(() => _typing = true)),
             ),
           if (widget.services.discovery.failure.value != null) ...[
             const SizedBox(height: RungicTokens.spaceM),

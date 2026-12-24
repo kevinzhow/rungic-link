@@ -11,7 +11,8 @@ import 'dart:typed_data';
 import 'identity.dart';
 import 'wire.dart';
 
-/// How an address was learned; LAN addresses are tried first (§2).
+/// How an address was learned; LAN addresses are tried first (§2). [mesh]: only in records an older
+/// version wrote (it recognized one VPN's names and addresses); used as typed, like [manual].
 enum LinkRoute { lan, mesh, manual }
 
 class Endpoint {

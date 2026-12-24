@@ -1083,7 +1083,8 @@ def settings(paths):
 def config_port(config):
     """config.json's `port`: an integer from 1024 to 65535, 47390 when it is not set (ValueError when
     it is something else). The forwarders read the same setting as root and keep this rule:
-    rungic-own-network's link_port (pasta, from the local network) and mesh.py's (VPN)."""
+    rungic-own-network's link_port on a Rungic phone (pasta, from the local network) and whatever
+    the platform forwards from a VPN."""
     port = config.get('port', PORT)
     if not isinstance(port, int) or isinstance(port, bool) or not 1024 <= port <= 65535:
         raise ValueError('config.json: port must be an integer from 1024 to 65535')
@@ -1093,8 +1094,8 @@ def config_port(config):
 def from_settings(paths, name=None, host=None, port=None, **kwargs):
     """A Gateway configured by ~/.config/rungic-link/config.json (name, listen, port: default 47390),
     command-line values first (`--port 0`: any free port, for tests). It listens on container
-    addresses only (default_listen): a mesh (VPN) reaches it through forwarding into the
-    container, never by binding its address."""
+    addresses only (default_listen): a VPN reaches it through forwarding into the container (the
+    platform's business, not this package's), never by binding its address."""
     config = settings(paths)
     port = port if port is not None else config_port(config)
     if not isinstance(port, int) or isinstance(port, bool) or not 0 <= port <= 65535:

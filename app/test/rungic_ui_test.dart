@@ -320,7 +320,7 @@ void main() {
     expect(find.text('调试'), findsOneWidget);
     expect(find.text('连接端口'), findsNothing);
     expect(find.text('麦克风测试'), findsNothing);
-    expect(find.textContaining('VPN 组网名或 IP'), findsNothing);
+    expect(find.textContaining('填手机的 IP 地址或主机名'), findsNothing);
     await tester.tap(find.text('高级'));
     await tester.pump();
     expect(find.text('连接端口'), findsOneWidget);
@@ -351,8 +351,8 @@ void main() {
       await tester.ensureVisible(find.widgetWithText(RPillButton, '改用这个地址'));
       await tester.tap(find.widgetWithText(RPillButton, '改用这个地址'));
       await tester.pump();
-      expect(link.chosen, [const PhoneAddress('198.51.100.26', LinkRoute.mesh)]);
-      expect(find.text('VPN 组网 · 198.51.100.26'), findsOneWidget);
+      expect(link.chosen, [const PhoneAddress('198.51.100.26', LinkRoute.manual)]);
+      expect(find.text('填写的地址 · 198.51.100.26'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     }

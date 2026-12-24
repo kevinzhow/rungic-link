@@ -267,21 +267,11 @@ python3 tools/feature_inventory.py check --strict
 - 网关（`rungic_link/discovery.py`）开始监听后，监听地址不是回环就注册：实例名为手机名称（截到 63 字节），TXT `v=1`、`id`=手机 id 前 16 位、`name`=手机名称。每 30 秒重发一次：应用进程结束时安卓会撤掉注册，应用回来后靠这一次补回。停止时注销。没有平台桥时网关照常运行，日志只在状态变化时记一行。
 - 平台桥只在 Rungic 应用的 Activity 活着时存在。应用被关掉期间手机不能被发现，但已知地址照常可连（pasta 不依赖应用）。
 
-### VPN：rungic-link-mesh
+### VPN 组网入站
 
-`agent/workspace/rungic_link/mesh.py`，启动脚本 `/usr/libexec/rungic-link-mesh`，系统服务 `rungic-link-mesh.service`（root，默认不启用；随 rungic-agent-screen 由同一个 CMake 安装）。每 2 秒看一次：
-
-- 找 Agent：`/proc/*/comm` 或 argv[0] 为 `vpn-agent` 的进程；有几个时取命名空间里有 vpn0 的。用 `/proc/<pid>/net/dev`、`/proc/<pid>/net/route` 读它那个命名空间，不必进入。
-- 判断（§3 的三种情况）：
-  1. Agent 的网络命名空间不是容器的、里面有 vpn0：**转发**。目标地址取该命名空间里不经 vpn0 的默认路由的网关；pasta 默认把网关地址映射到宿主（容器）的回环。独立网络下是 10.0.2.2；共享网络下是安卓 Wi-Fi 的网关地址。没有这样的路由时用常量 `PASTA_GATEWAY = 10.0.2.2`。
-  2. Agent 在容器的命名空间、有 vpn0：不转发。独立网络下网关监听全部地址，组网直接可达；共享网络下网关只听回环，组网不可达，不支持。
-  3. 没有 Agent：不转发，记一行。VPN 是安卓 VPN 应用时走局域网那层 pasta；该 VPN 是否把入站交给系统仍待实测。
-  - Agent 还没有 vpn0：等。
-- 转发进程：服务在 fork 与 exec 之间 `setns` 进入 Agent 的网络命名空间（先核对打开的命名空间就是刚看到的那个，防 PID 被复用），在那里监听网关端口的全部地址（没有 IPv6 时只听 IPv4），每条连接原样转到 `<目标>:<端口>`（复用网关的 `relay`），开始监听后降为 nobody。TLS 两端不变，转发不读内容。
-- 只在网关已在容器里监听该端口时转发（读 `/proc/self/net/tcp`、`tcp6`）。万一 Agent 那层 pasta 开着 `-t auto`（把该命名空间里监听的端口反向转回容器），端口这时已被网关占住，不会被抢。
-- Agent 重启（新 PID 或新命名空间）、目标或端口改变：换掉转发进程。转发进程自己退出（例如端口在那个命名空间里被占）：30 秒后再试。
-- `rungic-link-mesh check`（root）打印一次判断：JSON 的 `kind`（relay/direct/absent/waiting）、`pid`、`netns`、`target`、`port`、`gatewayListening`。
-- 组网进来的连接在网关看来都来自 127.0.0.1，配对失败的锁定（§4）对所有组网来源共用一个计数。
+网关只听容器地址（`default_listen`）。从 VPN 进来的连接由平台转发到网关端口：Rungic 手机上是 Rungic 自己的
+`rungic-link-mesh`（root 服务，默认不启用，在 Rungic 仓库里，不在本仓库）；别的平台各自配置转发。转发方按
+`config_port` 的规则读网关端口（`gateway/rungic_link/gateway.py`）。
 
 ### 启用
 

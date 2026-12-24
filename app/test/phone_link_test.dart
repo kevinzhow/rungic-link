@@ -271,9 +271,9 @@ void main() {
     expect([for (final a in (await store.load()).single.addresses) (a.route, a.port)], [(LinkRoute.mesh, second.port)]);
   });
 
-  test('a typed address reads as its route: VPN names and addresses, others as typed', () {
-    expect(typedAddress('198.51.100.26'), const PhoneAddress('198.51.100.26', LinkRoute.mesh));
-    expect(typedAddress(' g100.gateway.example '), const PhoneAddress('g100.gateway.example', LinkRoute.mesh));
+  test('a typed address is used as typed, whatever network it is on', () {
+    expect(typedAddress('198.51.100.26'), const PhoneAddress('198.51.100.26', LinkRoute.manual));
+    expect(typedAddress(' g100.gateway.example '), const PhoneAddress('g100.gateway.example', LinkRoute.manual));
     expect(typedAddress('192.168.1.144:47391'), const PhoneAddress('192.168.1.144', LinkRoute.manual, port: 47391));
     expect(typedAddress('[fe80::1]:47390'), const PhoneAddress('fe80::1', LinkRoute.manual, port: 47390));
     expect(typedAddress(''), isNull);

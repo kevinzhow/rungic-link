@@ -57,7 +57,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   /// 连接方式: the route and the address, e.g. 局域网 · 192.168.1.207 (where the phone is now when
-  /// reached over the LAN), VPN 组网 · 198.51.100.26.
+  /// reached over the LAN), 填写的地址 · 198.51.100.26.
   static String _route(PhoneLink link) {
     final address = link.phone?.addresses.firstOrNull;
     if (address == null) return '未设置';
@@ -236,7 +236,7 @@ class _SettingsPageState extends State<SettingsPage> {
         RField(
           controller: _address,
           label: '换一个地址',
-          placeholder: '例如 198.51.100.26、g100.gateway.example 或 192.168.1.20',
+          placeholder: '例如 192.168.1.20、[fd00::20] 或手机的主机名',
           onChanged: (_) => setState(() {}),
           onSubmitted: (_) => unawaited(_change()),
         ),
@@ -257,7 +257,7 @@ class _SettingsPageState extends State<SettingsPage> {
         const SizedBox(height: RungicTokens.spaceS),
         const Padding(
           padding: EdgeInsets.symmetric(horizontal: RungicTokens.spaceXs),
-          child: RNote('只用这里的方式连手机：连不上就显示不在线，不会自己换成别的网络。填 VPN 组网里的名字或地址，或手机的 IP 地址。'),
+          child: RNote('只用这里的方式连手机：连不上就显示不在线，不会自己换成别的网络。填手机的 IP 地址或主机名（局域网里的或 VPN 里的都行）。'),
         ),
       ],
       RSectionLabel(s.capabilities.here, inset: RungicTokens.spaceXs),

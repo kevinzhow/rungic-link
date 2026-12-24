@@ -10,8 +10,9 @@ import 'connection.dart';
 import 'wire.dart';
 
 /// How the person said to reach the phone (§2): one address and its route. A LAN address is where
-/// the phone was last seen; it follows the phone's adverts. A typed one ([LinkRoute.mesh] or
-/// [LinkRoute.manual]) is used as typed, with its own [port] when one was typed.
+/// the phone was last seen; it follows the phone's adverts. A typed one ([LinkRoute.manual]) is
+/// used as typed, with its own [port] when one was typed. [LinkRoute.mesh] is only in records an
+/// older version wrote; it is used as typed too.
 class PhoneAddress {
   const PhoneAddress(this.host, this.route, {this.port});
 
@@ -29,7 +30,7 @@ class PhoneAddress {
 
   Map<String, Object?> toJson() => {'host': host, 'route': route.name, if (port != null) 'port': port};
 
-  /// What 设置 shows: `局域网 · 192.168.1.207`, `VPN 组网 · 198.51.100.26`.
+  /// What 设置 shows: `局域网 · 192.168.1.207`, `填写的地址 · 198.51.100.26`.
   String get shown => host.contains(':') && port != null ? '[$host]:$port' : port != null ? '$host:$port' : host;
 
   @override
@@ -42,15 +43,6 @@ class PhoneAddress {
   String toString() => '${route.name} $shown';
 }
 
-/// VPN's addresses (VPN): `*.gateway.example` names and 198.51.100.0/24. The range is what the
-/// mesh hands out here (198.51.100.10, .20, .22, .26 on vpn0, 2026-12-22); a mesh with another range
-/// still works, it only reads as a typed address.
-bool _onVpn(String host) {
-  if (host.endsWith('.gateway.example')) return true;
-  final ip = InternetAddress.tryParse(host);
-  return ip != null && ip.type == InternetAddressType.IPv4 && ip.rawAddress[0] == 198 && ip.rawAddress[1] == 51 && ip.rawAddress[2] == 100;
-}
-
 /// What the person typed for the phone (pairing, 设置): `host`, `host:port` or `[v6]:port`; null
 /// when it is not an address.
 PhoneAddress? typedAddress(String text) {
@@ -59,7 +51,7 @@ PhoneAddress? typedAddress(String text) {
   final uri = Uri.tryParse('tcp://$typed');
   if (uri == null || uri.host.isEmpty || uri.path.isNotEmpty || uri.hasQuery) return null;
   final host = uri.host.startsWith('[') ? uri.host.substring(1, uri.host.length - 1) : uri.host;
-  return PhoneAddress(host, _onVpn(host) ? LinkRoute.mesh : LinkRoute.manual, port: uri.hasPort ? uri.port : null);
+  return PhoneAddress(host, LinkRoute.manual, port: uri.hasPort ? uri.port : null);
 }
 
 class PhoneRecord {

@@ -157,9 +157,11 @@ class _DesktopPageState extends State<DesktopPage> {
       final screen = _screen;
       // Android's clipboard goes through scrcpy's own messages (§7.3), not the RDP mirror.
       controller.clipboardSync = screen != 'android';
-      // Android's picture size and rate follow the path to the phone (docs/124 §7 profile).
+      // Android's picture size and rate follow the path to the phone (docs/124 §7 profile): the full
+      // picture when the phone was found on this LAN, the smaller one on any other path (a VPN, a
+      // routed network), whatever the address looks like.
       final profile = screen == 'android'
-          ? (widget.services.link.endpoint?.route == LinkRoute.mesh ? 'mesh' : 'lan')
+          ? (widget.services.link.endpoint?.route == LinkRoute.lan ? 'lan' : 'mesh')
           : null;
       final session = DesktopSession.fromJson(await widget.services.link.request('desktop.session', {
         'screen': screen,

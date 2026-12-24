@@ -20,7 +20,7 @@ class LanDiscovery {
   StreamSubscription<BonsoirDiscoveryEvent>? _events;
 
   /// Whether browsing failed (no local network permission, no Bonjour); then only typed
-  /// addresses and mesh names work.
+  /// addresses and host names work.
   final failure = ValueNotifier<Object?>(null);
 
   Future<void> start() async {
