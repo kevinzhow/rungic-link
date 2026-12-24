@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -158,15 +159,22 @@ void main() {
     late MockStreamHandlerEventSink? sink;
     late String transport;                              // of the default input micInfo reports
     late bool switchFails;
+    late List<Completer<void>>? held;                   // audioStart answers once completed (the permission question)
 
     setUp(() {
       calls = [];
       sink = null;
       transport = 'builtIn';
       switchFails = false;
+      held = null;
       final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
       messenger.setMockMethodCallHandler(native, (call) async {
         calls.add('${call.method} ${call.arguments ?? ''}'.trim());
+        if (call.method == 'audioStart' && held != null) {
+          final answer = Completer<void>();
+          held!.add(answer);
+          await answer.future;
+        }
         return switch (call.method) {
           'micInfo' => {
             'authorization': 'authorized',
@@ -197,7 +205,7 @@ void main() {
       final got = <Uint8List>[];
       final subscription = audio.capture(voiceProcessing: VoiceProcessing.off).listen(got.add);
       await pumpEventQueue();
-      expect(calls, ['audioStart {voiceProcessing: false}', 'listen']);
+      expect(calls, ['listen', 'audioStart {voiceProcessing: false}']);
       expect(audio.started['voiceProcessing'], isFalse);
       sink!.success(constant(0));
       await pumpEventQueue();
@@ -218,10 +226,57 @@ void main() {
       audio.start().listen(got.add);
       await pumpEventQueue();
       expect(testDone, isTrue);
-      expect(calls, ['audioStart {voiceProcessing: false}', 'listen', 'cancel', 'micInfo', 'audioStart {voiceProcessing: true}', 'listen']);
+      expect(calls, ['listen', 'audioStart {voiceProcessing: false}', 'cancel', 'micInfo', 'listen', 'audioStart {voiceProcessing: true}']);
       await test.cancel();                               // the test page letting go afterwards
       await pumpEventQueue();
-      expect(calls.last, 'listen');
+      expect(calls.where((c) => c == 'cancel'), hasLength(1));
+      sink!.success(constant(3));
+      await pumpEventQueue();
+      expect(got, hasLength(1));
+    });
+
+    // covers: desktop.rungic-link-android-client/E1
+    test('the uplink sent while audioStart waits for the microphone question reaches the call', () async {
+      // Android starts the call's sound and a silent uplink before it asks for the microphone;
+      // CallDaemon ends the call's sound after 5 s without uplink (G100 2026-12-23 14:26Z).
+      held = [];
+      final audio = NativeCallAudio();
+      final got = <Uint8List>[];
+      audio.start().listen(got.add);
+      await pumpEventQueue();
+      expect(calls, ['micInfo', 'listen', 'audioStart {voiceProcessing: true}']);
+      for (var i = 0; i < 250; i++) {
+        sink!.success(constant(0));                      // 5 s of silence while the question is up
+      }
+      await pumpEventQueue();
+      expect(got, hasLength(250));
+      expect(calls, isNot(contains('audioSetVoiceProcessing {on: false}')));   // no safety net before the answer
+      held!.single.complete();                           // granted: the microphone took over
+      await pumpEventQueue();
+      expect(audio.started, containsPair('microphone', true));
+      sink!.success(constant(3));
+      await pumpEventQueue();
+      expect(got, hasLength(251));
+    });
+
+    // covers: desktop.rungic-link-android-client/E1
+    test('a capture answered after a newer one took over leaves the newer one as it started', () async {
+      held = [];
+      final audio = NativeCallAudio();
+      var testDone = false;
+      audio.capture(voiceProcessing: VoiceProcessing.off).listen((_) {}, onDone: () => testDone = true);
+      await pumpEventQueue();
+      final got = <Uint8List>[];
+      audio.start().listen(got.add);                     // a call while 麦克风测试 still waits
+      await pumpEventQueue();
+      expect(testDone, isTrue);
+      expect(held, hasLength(2));
+      held![1].complete();
+      await pumpEventQueue();
+      held![0].complete();                               // the test page's answer comes last
+      await pumpEventQueue();
+      expect(audio.started, allOf(containsPair('voiceProcessing', true), containsPair('auto', true)));
+      expect(calls.where((c) => c == 'cancel'), hasLength(1));
       sink!.success(constant(3));
       await pumpEventQueue();
       expect(got, hasLength(1));
@@ -233,7 +288,7 @@ void main() {
       final audio = NativeCallAudio();
       audio.start().listen((_) {});
       await pumpEventQueue();
-      expect(calls, ['micInfo', 'audioStart {voiceProcessing: false}', 'listen']);
+      expect(calls, ['micInfo', 'listen', 'audioStart {voiceProcessing: false}']);
       expect(audio.started['auto'], isTrue);
       for (var i = 0; i < 100; i++) {
         sink!.success(constant(0));
@@ -250,7 +305,7 @@ void main() {
       final got = <Uint8List>[];
       audio.start().listen(got.add);
       await pumpEventQueue();
-      expect(calls, ['micInfo', 'audioStart {voiceProcessing: true}', 'listen']);
+      expect(calls, ['micInfo', 'listen', 'audioStart {voiceProcessing: true}']);
       final before = told;
       for (var i = 0; i < 74; i++) {
         sink!.success(constant(0));
@@ -335,7 +390,7 @@ void main() {
       final audio = NativeCallAudio();
       audio.capture(voiceProcessing: VoiceProcessing.on).listen((_) {});
       await pumpEventQueue();
-      expect(calls, ['audioStart {voiceProcessing: true}', 'listen']);
+      expect(calls, ['listen', 'audioStart {voiceProcessing: true}']);
       for (var i = 0; i < 100; i++) {
         sink!.success(constant(0));
       }

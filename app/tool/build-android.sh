@@ -10,7 +10,8 @@
 # the libraries it needs. They are copied into android/app/src/main/jniLibs/ (gitignored, replaced
 # on every run) and packaged as RemoteSurface's own app packages them. Without RUNGIC_RDP_NATIVE
 # the APK still builds and only the remote desktop and Android's screen (with its clipboard sync and
-# files) are missing (Dart says the engine is not packaged). Signed with the debug key
+# files) are missing (Dart says the engine is not packaged). Signed with the debug key, or the
+# upload key when android/key.properties exists
 # (android/app/build.gradle.kts). Prints the APK's path last.
 set -euo pipefail
 cd "$(dirname "$0")/.."

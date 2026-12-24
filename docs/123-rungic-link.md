@@ -48,7 +48,7 @@
 | `rl-file/1` | 一次文件传输：电脑上的文件放进手机（存入下载或安装 APK），或取回手机共享存储里的一个文件（§7a，docs/124 §7） | 是，且允许 `android` |
 | `rl-media/1` | 相册（第二期，本篇只占位） | 是，且允许“相册” |
 
-- 客户端证书：`rl-pair/1` 连接**不出示**客户端证书（证书放在 `pair.begin` 里）；其余连接**必须出示**。网关的 TLS 设置为“可选客户端证书”，信任锚就是已配对电脑的证书本身（自签名证书可直接作信任锚，`peers.json` 变化时重建 TLS 设置）：出示了未配对证书的连接在握手时即失败。握手后网关再核对：非 `rl-pair/1` 必须带证书、该能力已被允许；不满足时发一行错误（§5 格式，`code: not_paired` 或 `not_granted`）后关闭。12-20 已用 Python 3 `ssl` 与 openssl 生成的证书验证这一组合（已配对通过，未配对在握手时拒绝；无证书的握手通过，随后得 `not_paired`）。
+- 客户端证书：`rl-pair/1` 连接**不出示**客户端证书（证书放在 `pair.begin` 里）；其余连接**必须出示**。网关的 TLS 设置为“可选客户端证书”，信任锚就是已配对电脑的证书本身（自签名证书可直接作信任锚，`peers.json` 变化时重建 TLS 设置）：出示了未配对证书的连接在握手时即失败。握手后网关再核对：非 `rl-pair/1` 必须带证书、该能力已被允许；不满足时发一行错误（§5 格式，`code: not_paired` 或 `not_granted`）后关闭。TLS 1.3 下电脑先走完自己那一侧的握手，网关的拒绝随后才到，电脑看到的是对的手机（证书 id 对上）一句话没说就关了连接；电脑端把这和 `not_paired` 一样当作“手机已经移除了这台电脑的配对”，提示重新配对（设置里移除这台手机，再添加手机），别的原因照旧写“手机不在线：原因”（2026-12-24 起；以前一台网关模式的手机移除了这台电脑后，电脑端写的是“手机不在线：closed before hello”）。12-20 已用 Python 3 `ssl` 与 openssl 生成的证书验证这一组合（已配对通过，未配对在握手时拒绝；无证书的握手通过，随后得 `not_paired`）。
 - 网关只监听容器内地址。局域网：独立网络模式的 pasta 把网关端口与 22 一起转发进容器（第二片）。共享安卓网络时网关只听 127.0.0.1，**不支持局域网访问**（见“实现（第二片）”）。
 - VPN 组网入站不在本仓库：Rungic 手机上由 Rungic 自带的 root 服务 `rungic-link-mesh`（默认不启用）把一款 VPN 的入站原样转到网关端口。它只认那一款 VPN 的 Agent 进程；三种情况的判断、测试和待验见 Rungic 的 [docs/123](https://github.com/kevinzhow/Rungic/blob/main/docs/123-rungic-link.md)。网关本身不绑定组网地址。
 
@@ -119,7 +119,7 @@
 - 每块屏要它自己的能力：`desktop` 屏要 `desktop`，`android` 屏要 `android`。`desktop.*` 请求有其中一个就收；`desktop.session`、`rl-rdp/1` 再按所要的 `screen` 核对（以前 `desktop.*` 和 `rl-rdp/1` 一律要 `desktop`，只允许 Android 画面的电脑打不开 Android 画面）。
 - `desktop.screens` 只列这台电脑能看的屏。网关没有 Linux 桌面（没装 `rungic-remote`，§4）时不列 `desktop`，要它的 `desktop.session` 和 `rl-rdp/1` 回 `not_found`。
 - `desktop.screens` → `screens: [{"id":"desktop","name":"我的桌面"}, ...]`。第一期只有 `desktop`；助理屏 `ws-N` 等 RemoteSurface 的按屏切换协议合并后再加入。
-- Android 自己的屏幕（能力 `android`，配对时不默认勾选）：`desktop.screens` 多一项 `android` 及其 `state`，`screens.state` 推送，`desktop.session`/`rl-rdp/1` 的 `{"screen":"android","profile"}`，`android.wake`，`rungic-link allow/deny`：见 [docs/124](https://github.com/kevinzhow/Rungic/blob/main/docs/124-android-screen.md)。
+- Android 自己的屏幕（能力 `android`，配对时不默认勾选）：`desktop.screens` 多一项 `android` 及其 `state`，`screens.state` 推送，`desktop.session`/`rl-rdp/1` 的 `{"screen":"android","profile"}`，`android.wake`，`rungic-link allow/deny`：见 [docs/124](https://github.com/kevinzhow/Rungic/blob/main/docs/124-android-screen.md)。电脑端的远程桌面在任一台手机允许了其中一项时可开，也为两项都没有的网关模式手机开（2026-12-24 起，§10）：页面说在 Rungic 助手的「配对连接」里移除这台电脑、再配对一次，在「允许它用」里打开「Android 画面」（助手配对后没有按电脑的开关）；不是网关模式的手机两项都没有时照旧不能开。
 - Android 屏上的输入与数据（能力 `android`，docs/124 §7）：`android.rotate`、`android.clipboard.set {text, paste?}` 与推送 `android.clipboard {text}` 只对**此刻正在看 Android 的那台电脑**（它的 `rl-rdp/1 {"screen":"android"}` 开着）有效，别的电脑回 `unavailable`；`android.files.list {path?}` 列手机共享存储的一层目录；文件的字节走 `rl-file/1`（§7a）。返回、主屏幕、最近任务、菜单、音量、电源这些键不走 rl-ctl，走 RDP 自己的按键（docs/124 §7.1）。
 - `desktop.session {screen?="desktop"}` → `{"username","password","certSha256","width","height","scalePercent"}`。网关按需执行 `rungic-remote on`（只绑 `127.0.0.1`），密码只经这条加密连接交给电脑。`certSha256` 是 RDP 服务证书指纹，电脑端交给 RemoteSurfaceKit 固定，不再询问用户。
 - `width`、`height`（像素）和 `scalePercent`（桌面缩放，300 即 3 倍）是手机屏幕此刻的尺寸与缩放，网关读得到时才给。电脑端**必须**正好按这个尺寸和缩放（RDP 的桌面尺寸与 desktop scale factor）请求画面，不得改变手机输出的尺寸或缩放：RemoteSurface Host 会把请求的尺寸和缩放直接用到手机的真实屏幕上。回复里没有这三个字段时（网关日志写明原因），任何请求都可能改动手机屏幕，电脑端不要自己猜一个尺寸。
@@ -189,7 +189,7 @@ RemoteSurface 的可选 UDP 视频在这条路上不可用，v1 只走 TCP。
 - 只有设了环境变量 `RUNGIC_PHONE_LINK`（登记的手机所在的目录，里面是 `phone.json`，0600）时网关才进网关模式：`gateway.from_settings` 这时才载入 `phone_link.py`，并多提供三个 ALPN：`rl-phone-pair/1`、`rl-phone/1`、`rl-phone-data/1`。
 - 同时要设 `RUNGIC_SERVICES_LINK`（网关运行目录里的 unix socket，手机上的本机服务经它走）和 `RUNGIC_SERVICES_TOKEN_FILE`（手机交来的服务令牌，0600，不进日志）。缺一个时网关不启动。
 - 设这些变量的是 Rungic 的主机工具 `rungic-gateway`（`rungic-gateway serve`）。手机上的网关（`gateway/systemd/rungic-link.service`）不设它们：不载入这个模块，不提供这三个 ALPN，和以前一样。
-- 网关和手机助手之间的链路（三个 rl-phone ALPN：登记、控制连接、数据连接）由 Rungic 的网关模式设计文档规定，本篇不重复。
+- 网关和手机助手之间的链路（三个 rl-phone ALPN：登记、控制连接、数据连接）由 Rungic 的网关模式设计文档（[Rungic docs/129](https://github.com/kevinzhow/Rungic/blob/main/docs/129-gateway-mode.md)）规定，本篇不重复。
 
 ### `phoneLink` 与 `phone.link`
 
@@ -228,7 +228,9 @@ RemoteSurface 的可选 UDP 视频在这条路上不可用，v1 只走 TCP。
 - `app/lib/src/protocol/models.dart` 的 `GatewayLink` 读 `phoneLink` 和 `phone.link`，`PhoneLink.gatewayLink` 是它的当前值。
 - 状态行写“经 <网关地址>”，不写走哪条路。网关地址照用户填的原样显示（§2）。
 - 手机没连着网关时，状态行写“经 <网关地址> · <手机> 没连上 <网关地址>”，页面上方说短信、电话、通话声音都停着，来电这台电脑也收不到（`lib/src/ui/shell.dart` 的 `statusLine`、`OfflineNotice.gatewayDown`）。
-- 配对时的 `unavailable` 说“手机现在没连着网关，配不了：等它连回网关再试。”（`lib/src/ui/pair_page.dart` 的 `pairingProblem`）。
+- 配对时的 `unavailable` 说“手机现在没连着网关，配不了：等它连回网关再试。”（`lib/src/ui/pair_page.dart` 的 `pairingProblem`）。配对页的提示说网关模式的手机会自己弹出数字（见“手机上的配对页”的“电脑端”）。
+- 远程桌面：网关模式的手机既没允许 `desktop` 也没允许 `android` 时，远程桌面照样能打开，那台手机那一组说在 Rungic 助手里怎么允许「Android 画面」（§5.4，`lib/src/ui/desktop_page.dart` 的 `NoScreens`，`test/desktop_list_test.dart`）。
+- 设置里 `android` 这一项的名字跟着网关列出的屏走：`desktop.screens` 里有 `android` 时叫「Android 画面」，没有时叫「取放文件」，和 Rungic 助手的说法一样（`lib/src/ui/settings_page.dart` 的 `_grantName`，`test/rungic_ui_test.dart`）。
 
 ### 代码与测试
 
@@ -374,14 +376,15 @@ RUNGIC_SRC=<Rungic 检出> python3 -m pytest -q -p no:cacheprovider gateway/test
 - `lib/src/platform/`：原生通道（菜单栏、通知、钥匙串、麦克风与播放）与局域网发现（bonsoir 找 `_rungic-link._tcp`）。
 - `lib/src/ui/`：页面与外壳（设计系统在仓库根的 `packages/rungic_ui`，见下面“界面：Rungic 设计系统”）。菜单栏下的小窗（380×560：手机状态、正在进行的通话、短信 / 电话 / 远程桌面入口、设置），点任何一项打开主窗口（1100×720，最小 360×560，见“响应式布局”：左侧栏是手机和这几页，设置在最下面）。窗口关掉后再点菜单栏回到小窗。
 - `macos/Runner/RungicLinkNative.swift`（NSStatusItem、窗口）；通知、钥匙串（SecItem）和 `CallAudioEngine.swift`（AVAudioEngine 语音处理做回声消除，转成 24 kHz 单声道 s16le，每块 960 字节）在 Mac 和 iPhone 共用的 `app/packages/rungic_link_native` 里（见“电脑端：iPhone”）。语音处理只开在扬声器声音能传到的输入上：虚拟和聚合输入不开。2026-12-22 在 Mac mini 上实测，默认输入“UU远程虚拟音频设备”开了语音处理只出全零（对方听不到），关掉才有声音。通话卡片上有“回声消除”开关（Kevin 2026-12-22 定），默认按上面的规则，通话中可以切换，麦克风重开、通话不断。开着却连续 1.5 秒只出全零时开关自动关掉，每次通话最多一次。设置 › 调试 › 麦克风测试显示权限、输入设备、发出去的电平，可以录音回放；也可以用内置测试语音代替麦克风（`lib/src/app/audio_debug.dart`）。只在窗口打开时进 Dock（`LSUIElement`，打开时切到 regular）。
-- 远程桌面用 [RemoteSurfaceKit](https://github.com/kevinzhow/RemoteSurfaceKit)（`pubspec.yaml` 固定在 3ff8bf8；它来自 RemoteSurface 的 `packages/remote_surface_kit`，到 RemoteSurface 的提交 b580591 为止）的 `RdpSessionController` 与 `SessionView`。
+- 远程桌面用 [RemoteSurfaceKit](https://github.com/kevinzhow/RemoteSurfaceKit)（`pubspec.yaml` 固定在 3ff8bf8；它来自 RemoteSurface 的 `packages/remote_surface_kit`，到 RemoteSurface 的提交 b580591 为止）的 `RdpSessionController` 与 `SessionView`。原生引擎在 RemoteSurface 的下一个提交 0298a85 上编：它只改了 Android 的画面位（Android 的插件、原生的 Android 部分和 `remote_surface_kit` 里 Android 的唤醒，见“电脑端：几台手机”的“远程桌面：每个会话一个画面”），Mac 和 iPhone 上和 b580591 一样。
 
 ### 构建与运行（Mac）
 
-1. 在 RemoteSurface 的提交 b580591 上运行 `native/build-macos.sh`（RemoteSurface 和这个原生引擎不公开），得到 `native/bridge/build/librdpbridge.dylib`（VideoToolbox H.264，手机上的 Host 只发 H.264）与 `runtime-libraries.txt`。
+1. 在 RemoteSurface 的提交 0298a85 上运行 `native/build-macos.sh`（RemoteSurface 和这个原生引擎不公开），得到 `native/bridge/build/librdpbridge.dylib`（VideoToolbox H.264，手机上的 Host 只发 H.264）与 `runtime-libraries.txt`。
 2. `RUNGIC_RDP_NATIVE=<RemoteSurface>/native/bridge/build tool/build-macos.sh`；Xcode 阶段 `macos/embed-rdp-engine.sh` 把这些库放进 `Contents/Frameworks`。不设这个变量也能构建，只是远程桌面和 Android 画面（连同它的文件面板和剪贴板）打不开。
 3. 加 `DEVELOPER_ID='Developer ID Application: … (ZF6B5F34CY)'` 时用它和 hardened runtime 重签（先签内嵌库）；钥匙串要解锁，所以要在图形会话里跑，单纯 SSH 不行。没有公证。
 4. 打开 `build/macos/Build/Products/Release/Rungic Link.app`。第一次会问本地网络和通知权限；身份写进登录钥匙串（服务 `com.rungic.link`，仅本机、不同步）。
+5. App Store 版（TestFlight）：`tool/build-macos.sh archive <构建号> <目录>` 出签名的归档和 App Store Connect 包（`.pkg`），不上传。包名用 `com.kevinzhow.rungiclink`，和 iPhone 版是 App Store Connect 上的同一个应用，团队取 iPhone 工程的，自动签名，要图形会话里解锁的钥匙串。核对归档里的构建号和包名，设了 `RUNGIC_RDP_NATIVE` 时还核对引擎的每个库都在。别的构建照旧是 `com.rungic.link`（`macos/Runner/Configs/AppInfo.xcconfig` 的 `RUNGIC_LINK_BUNDLE_ID`），所以同一台 Mac 上 TestFlight 装的和自己编的各有各的容器（各自配对的手机）。
 
 ### 与协议的取舍、临时做法
 
@@ -555,6 +558,8 @@ Kevin：“edge to edge 兼容没做好”。Android 15 起，targetSdk 35 的�
 
 屏幕左右两边的系统返回手势（2026-12-23 改，Kevin 同意）：原来 RemoteSurface 原样复制的 `RdpTexturePlugin.applyEdgeGestureExclusion` 在应用一显示（`MainActivity.onFlutterUiDisplayed`）就把左右两边中间 200dp 从系统手势里排除，所以在任何页面从屏幕左边中段划都不会返回（模拟器 API 36 手势导航）。现在只在远程桌面页在屏幕上时排除：`DesktopPage` 出现时、应用回到前台时打开，页面被弹出时（`PopScope`，不等退出动画）、页面销毁时、应用退到后台时关掉，都经 `NativeBridge.pictureTakesEdges` 发 `edgeGestures`；Android 一侧是 `EdgeGestures`（放在 FlutterView 上，随视图尺寸更新，关掉时一并清掉 RdpTexturePlugin 放上的），区域和 RdpTexturePlugin 一样（`EdgeBands`，JVM 测试）。MainActivity 只删了启动时那一句。各平台发同一个请求，只有 Android 回应；iOS 和 Mac 上没有处理它的方法，调用被忽略。其他页面和 iOS 一样，从边上划就返回。RdpTexturePlugin 的副本没有改：它只在远程桌面的画面存在时（也就是这一页上）自己放排除区。模拟器上看过（2026-12-23，build-host，API 36 x86_64 手势导航，本地替身网关加 weston）：短信对话、设置页的手机列表从左边中段划都返回，`dumpsys window` 的 `mSystemGestureExclusion` 是空的；打开“手机的桌面”后是左右两块 360×525 像素（y 937–1462），从左边中段划不返回，SystemUI 记下这次手势被排除，画面里的光标停在手指抬起的地方；回到前台又放上，页面弹出后又是空的，从左边中段划又能返回。API 34 的模拟器在这台机器上开起来就一直“系统无响应”，没有看成，真机上没有看过。
 
+远程桌面改成标签以后（同日，见“电脑端：几台手机”）：远程桌面不再是单独的一页，由 `DesktopSection` 决定。有一个标签的画面在屏幕上时打开；回到列表、切到别的分区、关掉标签、应用退到后台时关掉；在标签之间切换不变。只在状态变了时才发（`test/edge_to_edge_test.dart`）。合并后的这一版没有在模拟器上看过（未核）。
+
 ### 已知问题
 
 - Theme.qml 声称文字色在四种底色上都达到 4.5:1，浅色的 `attention` 在 `fill2` 上只有 4.46:1（`test/rungic_theme_test.dart` 单独列出）。Link 没有把 attention 文字放在 fill2 上。
@@ -569,7 +574,7 @@ Kevin：“edge to edge 兼容没做好”。Android 15 起，targetSdk 35 的�
 - **通知**：渠道“短信”（高，带“回复”输入框，在通知里回复走 `notificationAction reply`）、“来电”（高，系统铃声，重复到接听、拒接或撤回）、“连接状态”（低，常驻）、“其他”。来电在允许全屏通知时用 `Notification.CallStyle`（系统的接听 / 拒接按钮）加全屏 Intent，锁屏时亮屏并显示电话页，通话结束后不再显示在锁屏上；不允许全屏时是带“接听 / 挂断”的普通高优先级通知。为什么用 CallStyle：模拟器（API 36）上普通通知形式的来电在通知栏里已有短信时被系统归进同一个自动分组并标成静音，不响铃（`dumpsys notification` 里 `flags=…|SILENT`，`originalFlags` 没有）；CallStyle 不被这样分组。通知的 Intent 带 `rungiclink://notification/…` 只为让 PendingIntent 各不相同，`flutter_deeplinking_enabled=false`，否则点通知时 Flutter 把它当路由推入、抛异常。
 - **通话声音**：`AudioRecord`（`VOICE_COMMUNICATION`）加系统的 `AcousticEchoCanceler`、`NoiseSuppressor`、`AutomaticGainControl`（有就挂上），`AudioTrack`（`USAGE_VOICE_COMMUNICATION`），通话期间 `MODE_IN_COMMUNICATION`；上行 24 kHz 单声道 s16le，每 20 ms 一块 960 字节（`Chunker`，JVM 测试）。“回声消除”开关在 Android 上就是这三个效果器开不开（`enabled`）。扬声器用 `setCommunicationDevice`；通话登记在 Telecom 时（下面“Android：系统通话与常驻”）不设通话模式也不碰 `setCommunicationDevice`，路由交给 Telecom。
 - **权限**（都在用到时才问）：`INTERNET`；`CHANGE_WIFI_MULTICAST_STATE`（局域网 NSD 发现，也是 Android 14 对 connectedDevice 前台服务要求的前提权限之一）；`RECORD_AUDIO`（第一次开始通话声音时问，拒绝时通话照常、上行是静音）；`MODIFY_AUDIO_SETTINGS`（通话模式、扬声器）；`POST_NOTIFICATIONS`（手机第一次上线时问）；`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_CONNECTED_DEVICE`、`FOREGROUND_SERVICE_MICROPHONE`、`FOREGROUND_SERVICE_PHONE_CALL`（上面的前台服务）；`USE_FULL_SCREEN_INTENT`（来电全屏）；`MANAGE_OWN_CALLS`（自管理通话登记给 Telecom）；`RECEIVE_BOOT_COMPLETED`（开机自启）。（2026-12-23 起不再要 `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`：有了 FCM，不再直接请求电池优化豁免，见下面“推送（FCM）”。）不要电话、短信、通讯录权限：短信和电话都在 Rungic 手机上，这台设备只显示。
-- **远程桌面**：沿用 RemoteSurface 的 Android 做法，不另起构建。原生库用 RemoteSurface（不公开）在提交 b580591（`pubspec.yaml` 的注释写明）上的 `native/build-android.sh` 按 ABI 编（FreeRDP 3.31.0、OpenSSL 3.5.0、OpenH264 2.6.0、Opus 1.5.2，NDK，API 29），`tool/build-android.sh` 从 `RUNGIC_RDP_NATIVE` 把每个 ABI 的 `librdpbridge.so` 等复制进 `jniLibs/` 并检查不为空；`RdpTexturePlugin.kt`、`VideoTextures.kt` 是 RemoteSurface 同名文件（提交 ef31d89）的原样副本（JNI 绑定在 `dev.kevinzhow.rdp_client` 包名上，所以包名不改）。画面是 Flutter 下面的 SurfaceView，`remote_surface_kit` 在画面处清出一个洞；所以 Activity 透明，远程桌面页自己画底色，打开时 `RungicFrame` 不画窗口底色（`LinkCapabilities.videoBelow`，否则洞里是白的）。
+- **远程桌面**：沿用 RemoteSurface 的 Android 做法，不另起构建。原生库用 RemoteSurface（不公开）在提交 0298a85（`pubspec.yaml` 的注释写明）上的 `native/build-android.sh` 按 ABI 编（FreeRDP 3.31.0、OpenSSL 3.5.0、OpenH264 2.6.0、Opus 1.5.2，NDK，API 29），`tool/build-android.sh` 从 `RUNGIC_RDP_NATIVE` 把每个 ABI 的 `librdpbridge.so` 等复制进 `jniLibs/` 并检查不为空；`RdpTexturePlugin.kt`（提交 0298a85）、`VideoTextures.kt`（提交 ef31d89）是 RemoteSurface 同名文件的原样副本（JNI 绑定在 `dev.kevinzhow.rdp_client` 包名上，所以包名不改）。每个会话有自己的画面位（纹理或 SurfaceView，`nativeDetachSurface` 带会话），所以几个远程桌面标签同时开着都在画；Activity 没了而引擎还在时，插件给那个会话发 `pictureLost`（见“电脑端：几台手机”的“远程桌面：每个会话一个画面”）。画面是 Flutter 下面的 SurfaceView，`remote_surface_kit` 在画面处清出一个洞；所以 Activity 透明，远程桌面页自己画底色，打开时 `RungicFrame` 不画窗口底色（`LinkCapabilities.videoBelow`，否则洞里是白的）。
 - **手机的 Linux 桌面（触屏）**：`LinkCapabilities.touchFirst` 时手指就是光标（`PointerMode.touch`，点哪里点哪里，和在手机上一样），画面下面一条“键盘”按钮打开系统键盘（再点收起）。输入法提交的文字按 RDP Unicode 发，换行发回车键；退格、回车、方向键等按键发扫描码。输入法发来的按键没有扫描码，Flutter 在 Android 上把它们放在自己的 Android 平面（`0x11 << 32 | keyCode`），`AndroidKeyboard` 按 `logicalKey` 换回 USB 键再查扫描码（否则退格到不了手机）。
 - **Android 上没有的**：菜单栏和小窗（应用直接打开短信页，状态在常驻通知里）、往窗口里拖文件、⌘ 键先给 Android 画面、Mac 主窗口的两种模式。都由 `LinkCapabilities` 决定，页面不读平台。
 - **构建**：`RUNGIC_RDP_NATIVE=<RemoteSurface>/android/app/src/main/jniLibs tool/build-android.sh [arm64] [x64]`；release 包用 debug 密钥签名（只供测试）。
@@ -665,6 +670,49 @@ Kevin：“edge to edge 兼容没做好”。Android 15 起，targetSdk 35 的�
 
 `android/app/src/test/kotlin/com/rungic/link/CallPlanTest.kt`（`gradlew :app:testDebugUnitTest`：CallPlan 的各步骤、Endpoints、自启动说明、是否常驻）；`test/android_calls_test.dart`（Android 的能力、SIM 保持后 `release` 再 `takeOver`、不自己问电池豁免、设置里的“后台运行”，Mac 上没有）。
 
+## Android：通话没有声音（2026-12-23）
+
+Play 内部测试 0.1.0 (3)（f56ad86f）在 OPPO Find N6 上：电话接通，没有声音。G100 网关的日志里两通都有 `rl-audio/1`，字节照常（12:03:04Z 那通 16.9 秒，下行 807360、上行 666240），所以声音到了 Link，没有播出来。
+
+原因：流式 `AudioTrack` 要等写进的数据到了开始门限才开始播放，新建的 track 门限等于整个缓冲（`getStartThresholdInFrames`），`CallAudio.kt` 的缓冲是 1 秒；而 `PlayoutBound` 只让 300 ms 排队，超过就丢新来的声音，所以 track 里永远只有 7200 帧（300 ms），不到 24000 帧的门限，一直不开始。和 ColorOS 无关，每台 Android 都一样。12-22、12-23 在模拟器上看的“通话声音双向有字节”是网关上的字节，没有看播放头。
+
+改法：`CallAudio.openTrack` 建好 track 后，Android 12 起 `setStartThresholdInFrames(2400)`（100 ms，CallDaemon 一次交 100 ms），更早的版本 `setBufferSizeInFrames(6000)`（250 ms，门限不超过缓冲大小）。门限写在 `Pure.kt` 的 `PlayStart`，`audioStats` 多一项 `playStartFrames`，麦克风测试的“播放”一行显示门限。
+
+模拟器（build-host，API 36 x86_64，经 VPN 连真实 G100，G100 拨 X70）：
+
+| 通话（UTC） | 包 | 收到字节 | 写进 track 的帧 | 播放头 | Dart 丢弃字节 |
+| --- | --- | --- | --- | --- | --- |
+| 12:41:56，19 秒 | f56ad86f（与 Play 同代码，x86_64） | 911040 | 7200 | 0 | 896640 |
+| 12:46:59，23 秒 | 改后 | 862080（18 秒） | 551040 | 548801 | 0 |
+
+改前 AudioFlinger 里这条 track `FrmCnt 24000`、`FrmRdy 7200`、状态 filling。改后那通 Link 开着“测试语音代替麦克风”，X70 上听到的下行每秒 RMS 约 1000–3300（循环的测试语音），X70 往通话里放的语音经 G100 采集、网关送到 Link。
+
+## 第一次通话时问麦克风，声音 5 秒就断（2026-12-23）
+
+Play 内部测试 0.1.0 (5)（3a65ead3）装在 moto g100 上，经 X70 的网关模式拨 10000（14:26:28Z 拨出，14:26:31Z 接通）。Link 弹出“是否允许 Rungic Link 打开麦克风？”，测试要求麦克风一直关着，没有回答。网关日志里 moto g100 的 `rl-audio/1` 在 14:26:33Z 打开，14:26:38Z 记 “ended by the phone”：5.003 秒，上行 0 字节，下行 239040 字节。
+
+原因：`audioStart` 先问麦克风，回答之后才调 `CallAudio.start`（开播放器，再开麦克风或发静音）。问的时候没有播放器，`audioPlay` 写不进去，上行也一块没有。CallDaemon 读上行的超时是 5 秒（`CallDaemon.java` 的 `setSoTimeout(5000)`），一到就结束这通的声音。Dart 的 `capture` 也是等 `audioStart` 回答后才接 `rungic_link/microphone`，原生先发的块没人收。
+
+改法（Android、Mac、iPhone 一样）：
+- Android（`LinkNative.audioStart`）：权限还没给时，先 `start(microphone = false)`（播放器加静音上行），再问。允许后 `addMicrophone` 用麦克风顶替静音，然后才回答；拒绝时静音照发。
+- Mac 和 iPhone（`RungicLinkCore.startAudio`）：权限没问过（`notDetermined`）时，先用静音开引擎（播放器照常放），再 `requestAccess`。允许后 `CallAudioEngine.addMicrophone` 带着麦克风把引擎重开一次（已经排着的手机声音丢掉，和切换回声消除一样），然后才回答；开不了麦克风就退回静音。已经允许、已经拒绝的，和以前一样直接开。
+- 问的期间通话停了或换了一次（`session` 变了），就不开麦克风。
+- `CallAudioEngine` 开到一半失败（装了 tap、开了语音处理之后引擎起不来）时，先收拾干净再报错，后面的静音不会带着半开的麦克风状态。
+- Dart 的 `capture` 先接事件流，再调 `audioStart`。回答到达时，这次采集如果已经被新的换掉，就不再改 `started`。
+
+检查：
+- `test/audio_debug_test.dart` 的两条：回答前 5 秒的上行到了通话；晚到的回答不改新的采集。
+- Mac mini（macOS 27.2.1，Xcode 27.3）：macOS release 构建、iOS 模拟器构建都过了（都没带远程桌面引擎），构建输出里这两个 Swift 文件没有警告；`test/audio_debug_test.dart` 19 条都过。
+- 同一台 Mac 上，用一个临时的 Swift 小程序（没提交，编进真的 `CallAudioEngine.swift`）看过：
+  - 不带麦克风开始后，引擎一起来就出静音（`start` 返回后 22–106 ms 出第一块），1 秒 51 块，每块 960 字节。
+  - 期间 `play` 进去的 100 ms 下行，0.5 秒内放完。
+  - 停了以后、换了一次以后，晚到的允许不开麦克风，也不再发块。
+  - 这台 Mac mini 上 `AVAudioEngine.start` 本身要 0.1–2.5 秒。允许后引擎要重开一次，这段时间上行应该也停（推测，没开过麦克风）。
+
+没有验证：
+- 改后的包没有装到真机上，也没有再打一通。要再打一通，才看得到播放头在涨、上行有字节。
+- Mac 和 iPhone 上没有真的弹过麦克风对话框，也没看过允许后麦克风接上、引擎重开那一下的空档有多长：要在图形会话里第一次问权限，再打一通才看得到。
+
 ## 电脑端：iPhone（2026-12-22）
 
 同一个 Flutter 应用（`app/`）加 iOS 运行器，页面和 Mac、Android 共用、按窗口宽度排（宽度类见 `lib/src/ui/shell.dart`）。**第一阶段管应用在前台时**：配对、短信、电话（来电与通话界面交给 CallKit，声音转到 iPhone）、应用活着时的通知。应用到后台后不假装还连着：连接随系统挂起断开，回到前台再连。**第二阶段**（见 [125](125-rungic-link-push.md)）让后台的来电和短信经推送到达：来电是 VoIP 推送、报给 CallKit 后再连网关，短信是加密的提醒推送、由通知服务扩展解开显示。只在模拟器上跑过，**没在真机上试过**。
@@ -697,7 +745,7 @@ Kevin：“edge to edge 兼容没做好”。Android 15 起，targetSdk 35 的�
 
 ### 远程桌面与 Android 画面
 
-RemoteSurfaceKit 的 RDP 引擎有了 iOS 版本。`pubspec.yaml` 固定公开的 [RemoteSurfaceKit](https://github.com/kevinzhow/RemoteSurfaceKit) 的一个提交，它来自 RemoteSurface 的 `packages/remote_surface_kit`（到 RemoteSurface 分支 `alice/remote-surface-ios` 的提交 b580591）；它载入的原生引擎不公开，由 RemoteSurface 在 b580591 上的 `native/build-ios.sh` 编出。手机的桌面和 Android 画面（[124](https://github.com/kevinzhow/Rungic/blob/main/docs/124-android-screen.md)）在 iPhone 上和别的客户端走同一条路：`desktop.session`、`rl-rdp/1` 上的本机端口、RemoteSurfaceKit 的会话与画面。
+RemoteSurfaceKit 的 RDP 引擎有了 iOS 版本。`pubspec.yaml` 固定公开的 [RemoteSurfaceKit](https://github.com/kevinzhow/RemoteSurfaceKit) 的一个提交，它来自 RemoteSurface 的 `packages/remote_surface_kit`（到 RemoteSurface 分支 `alice/remote-surface-ios` 的提交 b580591）；它载入的原生引擎不公开，由 RemoteSurface 的 `native/build-ios.sh` 编出（在 0298a85 上编，它是 b580591 的下一个提交，只改了 Android 的画面位）。手机的桌面和 Android 画面（[124](https://github.com/kevinzhow/Rungic/blob/main/docs/124-android-screen.md)）在 iPhone 上和别的客户端走同一条路：`desktop.session`、`rl-rdp/1` 上的本机端口、RemoteSurfaceKit 的会话与画面。
 
 - **引擎怎么进应用**：RemoteSurface 的 `native/build-ios.sh` 在 Apple Silicon 的 Mac 上把 FreeRDP 3.31（静态，H.264）、FFmpeg 7.1.5（只有 H.264 解码）、OpenSSL、Opus、共用的 Swift 库和 bridge 编成两片（真机 arm64、模拟器 arm64），每个库包成一个 xcframework，`runtime-frameworks.txt` 列出它们（现在 9 个）。`RUNGIC_RDP_NATIVE` 指到那个目录（`native/ios/xcframeworks`），Xcode 的构建阶段 `ios/embed-rdp-engine.sh` 把当前 SDK 的那一片复制进 `Runner.app/Frameworks` 并用应用的身份签名；Dart 运行时从 `Frameworks/rdpbridge.framework/rdpbridge` 打开引擎，Runner 不链接它。没设 `RUNGIC_RDP_NATIVE` 时应用照常构建，打开桌面时页面说“远程桌面引擎没有打包进这个应用”。
 - **构建**：`tool/build-ios.sh simulator` 出模拟器应用；`tool/build-ios.sh archive <构建号> <目录>` 出签名的归档和 App Store Connect 包（自动签名，要图形会话里解锁的钥匙串，不上传）。两者都核对引擎的每个 framework 在应用里且不是空文件。
@@ -752,8 +800,8 @@ QML → `AgentClient.request("Link…")`（应用已有的 D-Bus 客户端）→
 
 ### 电脑端
 
-- 手机不在配对模式（`not_pairing`）时说“手机没有打开配对页面，请在手机上打开后再试。”；配对页上的提示改成“先在手机上打开配对页面，再在这里选这台手机。”（`lib/src/ui/pair_page.dart` 的 `pairingProblem`）。macOS、Android、iOS 共用。
-- 样稿里的手机菜单（切换手机、“添加手机”，新配对不顶掉旧手机）12-23 做了，见“电脑端：几台手机”。
+- 手机不在配对模式（`not_pairing`）时说“手机没有打开配对页面，请在手机上打开后再试。”；配对页上的提示改成“先在手机上打开配对页面，再在这里选这台手机。”，网关模式（§10）以后是“在这里选这台手机，两边会显示同一串数字。用网关模式的手机会自己弹出来；其他手机先在手机上打开配对页面。”（`lib/src/ui/pair_page.dart` 的 `pairingProblem`）。macOS、Android、iOS 共用。
+- 样稿里的手机菜单（切换手机、“添加手机”，新配对不顶掉旧手机）12-23 先做成切换，同日改成联合工作台，见“电脑端：几台手机”。
 
 ### 离线测试
 
@@ -768,28 +816,48 @@ QML → `AgentClient.request("Link…")`（应用已有的 D-Bus 客户端）→
 
 ## 电脑端：几台手机（2026-12-23）
 
-Kevin 12-23：电脑上要有手机菜单，现在就做；配对页照旧只在手机上有。界面照 12-22 的样稿（Rungic 分支 `alice/rl-pair-mock` 的 `apps/rungic_link_desktop/test/mock_pair/`）。Kevin 12-23 00:27Z：没有必要的平台差异不做，必要的先经他同意；手机菜单在 macOS、Android、iOS 是同一个交互和样式，只随窗口宽度变布局。
+2026-12-23 定：电脑上能配几台手机，现在就做；配对页照旧只在手机上有。第一版是“切换手机”，一次看一台，像切换账号；维护者看过后定为联合工作台：几台手机的东西一起看，不是单独切换。之后按联合工作台出了样稿（13 个状态，宽窗口和手机宽度），定下：同一个号码在两台手机上是两个会话（分开），远程桌面在每个平台都用标签，以及下面三条默认。没有必要的平台差异不做，必要的先经维护者同意。
 
 ### 决定：几台同时连着
 
-这一节之前，本文没有关于几台手机的规定（只有上一节末尾“没有做”的说明），所以在这里定：**配对过的每台手机都一直连着**，每台一条控制连接，各按这台自己选的路（§2 的规则对每台单独成立，不会因为另一台而换路、换地址）。
+配对过的每台手机都一直连着，每台一条控制连接，各按这台自己选的路（§2 的规则对每台单独成立，不会因为另一台而换路、换地址）。
 
-为什么：来电和短信是手机推过来的（§5 的 `call.state`、`sms.received`）。只连正在看的那台，另一台的来电在这台设备上就不会响。iOS 和 Android 有推送兜底（docs/125，Android 的 FCM 见 125 §13），Mac 没有。代价是每台一条 TLS 连接和 30 秒一次的 ping。
+为什么：来电和短信是手机推过来的（§5 的 `call.state`、`sms.received`）。只连一台，另一台的来电在这台设备上就不会响。iOS 和 Android 有推送兜底（docs/125，Android 的 FCM 见 125 §13），Mac 没有。代价是每台一条 TLS 连接和 30 秒一次的 ping。
 
-推翻这个决定要看到的：几台手机同时连着时，网关或手机一方出问题（例如电量、连接数），并且有别的办法让不在看的那台的来电照样响。
+推翻这个决定要看到的：几台手机同时连着时，网关或手机一方出问题（例如电量、连接数），并且有别的办法让另一台的来电照样响。
+
+### 联合工作台
+
+没有“正在看的那台”。每一页都同时是所有手机的：
+
+- 短信：所有手机的会话合在一个列表里，按时间排。每行带手机标记（色点和名字，`RPhoneMark`）。上面一排筛选（`RFilterPill`：全部、每台一个），只有一台时不显示。
+- 同一个号码在两台手机上是两个会话（定的是“分开”）。会话按（手机，号码）认。
+- 会话里“从 G100 回复”一行写回复从哪台发；那台有几张卡时可以换卡。回复只从会话所在的那台发。
+- 电话：所有手机的最近通话合在一起，每行带手机标记，有自己的筛选。“回拨”用打进来或打出去的那台（“用 Pixel 9 回拨 …”）。
+- 进行中的通话：每台的都列出来，写是哪台；通话条写手机名，接听到那台。
+- 远程桌面：列表按手机分组；打开的桌面是上面一排标签（`RDesktopTab`：手机色点、“手机 · 屏幕”、×）。几个可以同时开，来自不同手机也行，都一直连着、都在画；“回到列表”不断开，只有标签的 × 断开。
+- 设置：“手机”一组列出每台（色点、名字、状态），点进去是这台的页面：状态、连接方式、允许使用的、颜色、移除、高级（端口、id、换地址）。下面“添加手机”。
+- 侧栏顶部是每台手机一行（色点、名字、电量与网络，离线时“重试”）。只有一台时页面和以前一样，不出现标记、筛选和“从哪台发”。
+
+### 三条默认（2026-12-23）
+
+- 新短信、拨号先用这台：已经和这个号码有会话（或通话）的那台，几台都有时用最近的；没有时用上次用的那台；再没有时用第一台在线的。离线的手机不会是默认。卡用这台上次用的，否则用手机设的默认卡（`defaultPhoneSim`，`lib/src/ui/phone_look.dart`）。“从 X 发 / 用 X 打”一行点开可以换，离线的那台灰着不能选。
+- 短信和电话的筛选各记各的，重启后还在。上次用的手机也是短信、电话各记一个。
+- 手机颜色自动给（按顺序给第一种没人用的：靛蓝、洋红、紫、青蓝、石板蓝），在设置里可以换。不用绿、红、琥珀（在线、危险、等待已经用了它们），并且总和名字一起出现，不只靠颜色认。色值在 `rungic_theme.dart` 和 `Theme.qml` 里同一份，深浅两套，对四种底色的对比度都不低于 4:1。
+
+### 离线的那台
+
+- 它的会话和最近通话照样列着（上次读到的），标记是空心点。
+- 打开它的会话时上面写“Pixel 9 离线：这里是上次读到的短信。连上后才能回复。”，带“重试”；输入框不能用。
+- 窄窗口时每台离线的手机在页面上面各有一条提示。
 
 ### 怎么存
 
-- `phones.json`：`phones` 是配对过的手机，按配对顺序；`active` 是正在看的那台的 id（`lib/src/protocol/store.dart`）。
-- 旧版本只写一台、没有 `active` 的文件：原样接过，地址、路线、能力都不变，不重新配对（`Phones.start`）。`recent-calls.json` 改名为这台的 `recent-calls-<id 前 16 位>.json`。
+- `phones.json`：`phones` 是配对过的手机，按配对顺序；另有 `version: 2`、`colors`（id → 颜色）、`last`（`sms`、`calls` 各一个：手机 id 和卡）、`filters`（`sms`、`calls` 各一个手机 id）、`legacy`（见下面“旧通知”）（`lib/src/protocol/store.dart`、`lib/src/app/phones.dart` 的 `_Meta`）。
+- 只配过一台的旧文件（只有 `phones`）：原样接过，地址、路线、能力都不变，不重新配对。`recent-calls.json` 改名为这台的 `recent-calls-<id 前 16 位>.json`。记下 `legacy` = 这台。
+- 57cb8211 那一版的文件（有 `active`）：每台原样接过；`active` 那台记成短信和电话的“上次用的”。`active` 不再写。
 - 旧版本读新文件只取第一条，降级后仍能用第一台。
 - 每个 `PhoneLink` 只看见自己那一条记录（`_Slot`）。写文件一次一个（`_Book`）。
-
-### 正在看的那台
-
-- 页面只显示正在看的那台：短信、电话、远程桌面、设置、侧栏、小窗。
-- 切换只换显示，不断开、不重连。页面按手机重建（`LinkShell` 里按 `Phones.active` 换 key），上一台的页面状态不留。
-- 菜单栏和 Android 常驻通知写正在看的那台。只要有任何一台配对（或正在配对），Android 的前台服务就一直在。
 
 ### 每台手机分开的
 
@@ -804,12 +872,12 @@ Kevin 12-23：电脑上要有手机菜单，现在就做；配对页照旧只在
 
 - 来电通知：“来电 · Pixel 9”。
 - 短信通知：“京东 · Pixel 9”。
+- Android 常驻通知和 Mac 菜单栏：一台时和以前一样（电量；提示写名字和状态）；几台时标题“1/2 台在线”，提示里每台一段“名字 · 状态”（`presenceStatus`，`lib/src/ui/shell.dart`）。
 
-### 不在看的那台来电
+### 来电
 
-- 照样响。Mac 用 Dart 发的通知；Android 走 Telecom，通知由 `TelecomCalls.kt` 发；iOS 走 CallKit。
+- 每台的来电都响。Mac 用 Dart 发的通知；Android 走 Telecom，通知由 `TelecomCalls.kt` 发；iOS 走 CallKit。这是系统定的差异（Android 的来电界面只能经 Telecom，iOS 只能经 CallKit），界面和交互一样。
 - 几台时三处都写手机名。Android 和 iOS 用 `calls` 报告里的 `phone` 字段（`CallPlan.Call.phone`，`CallKitCalls.update(number:phone:)`）。
-- 应用里的通话条也显示它，并写上手机名。点开先切到那台，再到电话页。
 - 接听、挂断、按键都按通话 id 回到那台手机（`SystemCalls.resolve`）。
 - 通话 id 一般就是手机自己的 id。另一台以前用过同一个 id 时，加前缀 `<手机 id 前 8 位>:`。这样一台手机时和以前完全一样，推送（iOS、Android）里的 id 也能和列表对上。
 - 系统通话界面拿到的是所有手机的通话合在一起的一份列表（`SystemCalls.report`）。
@@ -817,29 +885,29 @@ Kevin 12-23：电脑上要有手机菜单，现在就做；配对页照旧只在
   - `seen`：每台手机都在这次推送之后重新列过通话。
 - 这台设备上同一时间只有一通电话的声音。接管一台的通话时，另一台的通话声音还给它的手机（`SystemCalls.claimAudio`）。
 
-### 短信
+### 短信通知
 
-- 通知 id 和按钮都带手机 id，“回复”从收到短信的那台发出。
-- 点通知时切到那台，并打开那个会话。
-- 升级前留下、不带手机的通知按钮，归第一台。
+- 通知 id 和按钮都带手机 id，“回复”从收到短信的那台发出。点通知打开那个会话。
+- 旧通知（升级前留下、不带手机的按钮）：只有旧文件里那一台（`legacy`）接，并且只在它还配对着时。别的情况下（57cb8211 那一版的文件、`legacy` 那台已移除）看不出是哪台收到的，就不发，第一台发一条通知说“短信没有发出：这条通知来自旧版本，看不出是哪台手机收到的。请在 Rungic Link 里打开会话回复。”。理由：只配过一台的版本发的通知一定是那一台的；57cb8211 那一版的通知不带手机，猜哪台都可能发错号码，宁可不发（`Unmarked`，`lib/src/app/sms_center.dart`）。
 
-### 手机菜单
+### 远程桌面：每个会话一个画面
 
-- 侧栏和小窗顶部的手机是一个按钮，带下拉箭头（`PhoneMenuButton`）。
-- 窄窗口（手机上）没有侧栏，在“设置”里点手机那一行，打开同一个菜单。
-- 菜单是 ChoiceSheet：每台手机一行（名字、状态），下面单独一组“添加手机”（`showPhoneMenu`，`RSheetAction`）。两台同名时在名字后面加地址。
+- 几个桌面标签同时开着时都在画，切过去不用重连。
+- macOS、iOS 本来每个会话一个纹理。Android 原来整个引擎只有一个画面位（`RdpTexturePlugin` 一个 SurfaceView/纹理，`librdpbridge.so` 一个 attachment），开第二个就把第一个的销毁了。现在每个会话一个（RemoteSurface `alice/rs-per-session-surface` 0298a85：`RdpTexturePlugin` 按会话存，`nativeDetachSurface(owner, session)`，原生按会话存 attachment）。
+- 没在看的标签保留会话，SessionView 不挂上（`IndexedStack` 里 `shown` 为 false），回来时重新挂上画面。
+- Android 上 Activity 没了而引擎（缓存的）还在时，那个会话的 SurfaceView 跟着没了；插件发 `pictureLost`，0298a85 的 `remote_surface_kit` 在下次显示时重新要画面。这只是引擎细节，界面一样。
+- `pubspec.yaml` 固定的 RemoteSurfaceKit 3ff8bf8 还没有 0298a85 的 Dart 一侧（它的 `lib/src/session.dart` 按会话分发 Android 的唤醒，收到 `pictureLost` 后重新要画面）。3ff8bf8 里每个 `RdpSessionController` 各装一个唤醒处理：最后装的那个收到所有唤醒，关掉任何一个就都收不到，`pictureLost` 没人处理。这对几个标签同时开着、Activity 重建后有什么可见的影响，没有在 Android 上看过（推测：别的标签的状态变化要等慢速轮询才看到，重建后那个标签的画面要重新打开才回来）。RemoteSurfaceKit 有了 0298a85 的 Dart 一侧后，把 `pubspec.yaml` 改到那个提交。
 
 ### 添加手机
 
 - 配对页放在页面的位置，宽窗口时在侧栏旁边。标题是“添加手机”，有“取消”。
 - 已经配对的手机在局域网列表里写“已添加”，不能再点。
-- 配好后新手机加入并显示，原来的手机照常连着。同一台手机再配对一次，原地更新。
+- 配好后新手机加入，给它一种颜色，原来的手机照常连着。同一台手机再配对一次，原地更新。
 
 ### 移除
 
-- “设置 › 移除这台手机…”只移除正在看的那台（先确认），并告诉它忘掉这台电脑；其它手机不变。
-- 正在看的那台移除后，显示第一台。最后一台移除后回到配对页。
-- 这台手机的最近通话文件一起删除。
+- 在那台手机的设置页“移除这台手机…”（先确认），只移除这一台，并告诉它忘掉这台电脑；其它手机照常连着。它的颜色、筛选、上次用的一起清掉，最近通话文件删除。
+- 最后一台移除后回到配对页。
 
 ### 已知限制
 
@@ -851,16 +919,14 @@ Kevin 12-23：电脑上要有手机菜单，现在就做；配对页照旧只在
 ### 检查
 
 - `test/phones_test.dart`：
-  - 旧文件原样接过（同一台、同一条路、它的最近通话）；
-  - 每台各按自己的路连；
-  - 切换并记住；
-  - 移除一台、移除最后一台；
-  - 不在看的那台来电，在系统通话列表和 Mac 通知里写手机名，同 id 的两通分开，接听只到那台；
-  - 接管一台的声音时，另一台的声音还回去；
-  - 通话条显示它，点开切换；
-  - 短信通知写手机名，回复从那台发；
-  - 手机菜单在 macOS、Android、iOS 三种能力下一样切换、一样打开“添加手机”。
+  - 只配过一台的旧文件、57cb8211 的文件（有 `active`）都原样接过，不重新配对，各按自己的路连；
+  - 颜色按顺序给、不用绿红琥珀、设置里换了记住；筛选、上次用的各记各的，重启后还在；
+  - 移除一台（它的颜色、筛选、上次用的跟着清掉）、移除最后一台；
+  - 每台来电在系统通话列表和 Mac 通知里写手机名，同 id 的两通分开，接听只到那台；接管一台的声音时另一台的还回去；通话条写手机名；
+  - 短信通知写手机名，回复从那台发；旧通知只归旧文件那一台，别的情况不发并说明；
+  - 设置里的手机列表、手机页、换颜色、添加手机在 macOS、Android、iOS 三种能力下一样。
+- `test/workspace_test.dart`：合并列表和顺序、筛选；同号两会话，回复从会话那台发；新短信和拨号的默认（有会话的那台、上次用的、离线的不当默认、离线的灰着）；离线那台的提示和重试；回拨用通话的那台；两台的桌面同时开成标签、切换、回到列表不断开、× 只关自己的；状态写每台。
 - `CallPlanTest.theListNamesThePhoneOnlyWhenSeveralArePaired`。
-- `test/phones_shots_test.dart`：宽窗口的菜单按钮、菜单、添加手机、另一台来电，窄窗口设置里的同一个菜单，浅色和深色各一套（设了 `RL_SHOTS`、`RL_FONTS` 才跑）。
-- 2026-12-23 在 Android 模拟器（API 36）上对两个 `test/fixtures/demo_gateway.py`（`--name G100`、`--name "Pixel 9"`）跑过：旧版配好一台后覆盖安装新版，不用重新配对；添加第二台；看着一台时另一台来电，系统来电通知写“来电 · G100”，接听只到那台；后台时另一台的短信通知写“95588 · G100”，点开切到那台；重启后记住正在看的那台；移除一台，另一台还连着。
+- `test/workspace_shots_test.dart`：样稿的 01–13 状态由应用本身渲染，宽窗口和手机宽度、浅色和深色（设了 `RL_SHOTS`、`RL_FONTS` 才跑）。
+- 本篇没有记联合工作台这一版在模拟器或真机上的检查：没写明验过的，不能据本篇宣称可用。
 - iOS 的 `CallKitCalls.swift` 改动在 2026-12-23 的 iOS 构建里编译过；几台手机时的 CallKit 界面没有在 iOS 上看过（模拟器上 CallKit 不显示来电界面，见“电脑端：iPhone”）。

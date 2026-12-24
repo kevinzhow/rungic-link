@@ -11,6 +11,7 @@ import 'package:rungic_link_desktop/src/protocol/connection.dart';
 import 'package:rungic_link_desktop/src/protocol/models.dart';
 import 'package:rungic_link_desktop/src/protocol/phone_link.dart';
 import 'package:rungic_link_desktop/src/protocol/store.dart';
+import 'package:rungic_link_desktop/src/protocol/wire.dart';
 import 'package:rungic_link_desktop/src/ui/app.dart';
 import 'package:rungic_link_desktop/src/ui/calls_page.dart';
 import 'package:rungic_link_desktop/src/ui/settings_page.dart';
@@ -331,6 +332,33 @@ void main() {
     expect(find.text('用测试语音代替麦克风'), findsOneWidget);
   });
 
+  // covers: desktop.rungic-link-mac/E10
+  testWidgets('settings names the android grant by what the gateway gives: Android 画面 with the screen, else 取放文件', (tester) async {
+    // 2026-12-24: Rungic 助手 says 「Android 画面」 in 网关模式 (its gateway gives the screen) and 取放文件
+    // for a gateway in the phone itself (files and waking, no screen); the word follows desktop.screens,
+    // the one 远程桌面 asks (the whole window: both pages ask nothing twice).
+    tester.view.physicalSize = const Size(1100, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    for (final (name, screens, refusal, words) in [
+      ('lists only the desktop', {'screens': [{'id': 'desktop'}]}, null, '短信、电话、取放文件'),
+      ('lists android', {'screens': [{'id': 'android', 'state': 'awake'}]}, null, '短信、电话、Android 画面'),
+      ('lists nothing', {'screens': <Object>[]}, null, '短信、电话、取放文件'),
+      ('no desktop.* at all', null, const LinkError('invalid', 'unknown op'), '短信、电话、取放文件'),
+    ]) {
+      final services = fakeServices(grants: ['sms', 'calls', 'android'], fixtures: {'desktop.screens': ?screens});
+      final link = services.link as FakeLink;
+      if (refusal != null) link.answer = (op, _) => op == 'desktop.screens' ? throw refusal : null;
+      await tester.pumpWidget(RungicLinkApp(services: services, home: LinkShell(services: services, initial: Section.settings)));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text(words), findsOneWidget, reason: name);
+      await tester.pump(const Duration(seconds: 1));
+      expect(link.requests.where((r) => r.$1 == 'desktop.screens'), hasLength(1), reason: '$name: asked once');
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
   // covers: desktop.rungic-link-mac/E3
   testWidgets('settings shows how the phone is reached, and changing the address is a choice made there', (tester) async {
     for (final (size, capabilities) in [(const Size(1100, 1400), LinkCapabilities.macos), (const Size(390, 844), LinkCapabilities.android)]) {
@@ -342,7 +370,7 @@ void main() {
       await tester.pumpWidget(RungicLinkApp(services: services, home: SettingsPage(services: services)));
       await tester.pump();
       expect(find.text('连接方式'), findsOneWidget);
-      expect(find.text('局域网 · 192.168.1.86'), findsOneWidget, reason: '$size');
+      expect(find.text('局域网 · 192.0.2.86'), findsOneWidget, reason: '$size');
 
       await tester.tap(find.text('高级'));
       await tester.pump();

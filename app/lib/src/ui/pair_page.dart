@@ -167,7 +167,8 @@ class _PairPageState extends State<PairPage> {
         children: [
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: RungicTokens.spaceXs),
-            child: RNote('先在手机上打开配对页面，再在这里选这台手机。两边会显示同一串数字。'),
+            // 网关模式 (docs/123 §10): pairing is always open, the digits pop up on the phone by themselves.
+            child: RNote('在这里选这台手机，两边会显示同一串数字。用网关模式的手机会自己弹出来；其他手机先在手机上打开配对页面。'),
           ),
           const SizedBox(height: RungicTokens.spaceL),
           if (_problem case final problem?) ...[

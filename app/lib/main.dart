@@ -39,7 +39,7 @@ Future<void> main() async {
                                systemCallUi: can.systemCallUi, system: system, label: label);
       return PhoneSession(
         link: link,
-        sms: SmsCenter(link, native, label: label, takesUnmarked: () => phones.takesUnmarked(link)),
+        sms: SmsCenter(link, native, label: label, unmarked: () => phones.unmarked(link)),
         calls: calls,
         push: can.pushes ? PushRegistration(link, native, calls) : null,
       );

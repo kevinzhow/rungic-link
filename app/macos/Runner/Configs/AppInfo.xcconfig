@@ -7,8 +7,12 @@
 // The application's name. By default this is also the title of the Flutter window.
 PRODUCT_NAME = Rungic Link
 
-// The application's bundle identifier
-PRODUCT_BUNDLE_IDENTIFIER = com.rungic.link
+// The application's bundle identifier. The App Store build (tool/build-macos.sh archive) sets
+// RUNGIC_LINK_BUNDLE_ID to com.kevinzhow.rungiclink, the app's one record on App Store Connect with
+// the iPhone app. Other builds keep com.rungic.link, so a Mac running one keeps its own container
+// (its paired phones) apart from a TestFlight install.
+RUNGIC_LINK_BUNDLE_ID = com.rungic.link
+PRODUCT_BUNDLE_IDENTIFIER = $(RUNGIC_LINK_BUNDLE_ID)
 
 // The copyright displayed in application information
 PRODUCT_COPYRIGHT = Copyright © 2026 kevinzhow. MIT licence.

@@ -1,8 +1,19 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
     id("com.google.gms.google-services")
+}
+
+// The Play upload key (https://docs.flutter.dev/deployment/android#configure-signing-in-gradle):
+// android/key.properties (storePassword, keyPassword, keyAlias, storeFile), written only for a
+// store build and never committed (android/.gitignore). Without it, release is signed with the
+// debug key as before: installable for testing, not for a store.
+val keystoreProperties = Properties().apply {
+    val file = rootProject.file("key.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
 }
 
 android {
@@ -30,11 +41,43 @@ android {
     // tool/build-android.sh (gitignored). Packaged as RemoteSurface's app packages them: the
     // default jniLibs source set and AGP's default packaging, no extra settings.
 
+    // Only the ABIs the build targets (flutter build --target-platform, handed to Gradle as
+    // target-platform). Flutter's Gradle plugin resets abiFilters to all three of its ABIs, so
+    // plugins' own libraries (libdartjni.so, libdatastore_shared_counter.so) still brought
+    // armeabi-v7a and x86_64 into the arm64-only Play bundle (vc3), and Play would serve it to
+    // devices where Flutter and librdpbridge.so are missing. The other ABIs stay out of the package.
+    (project.findProperty("target-platform") as String?)?.let { platforms ->
+        val targeted = platforms.split(",").map {
+            when (it.trim()) {
+                "android-arm" -> "armeabi-v7a"
+                "android-arm64" -> "arm64-v8a"
+                "android-x86" -> "x86"
+                "android-x64" -> "x86_64"
+                else -> error("unknown target platform: $it")
+            }
+        }
+        packaging {
+            jniLibs {
+                excludes += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64").filter { it !in targeted }.map { "**/$it/*.so" }
+            }
+        }
+    }
+
+    signingConfigs {
+        if (!keystoreProperties.isEmpty) {
+            create("upload") {
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+                storeFile = file(keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("storePassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // Signed with the debug key for now (no release key for Rungic Link yet): installable
-            // for testing, not for a store. Replace with a real signing config before publishing.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig =
+                signingConfigs.getByName(if (keystoreProperties.isEmpty) "debug" else "upload")
             // R8 must keep what librdpbridge.so reaches by JNI name (RemoteSurface's rules).
             proguardFiles("proguard-rules.pro")
         }

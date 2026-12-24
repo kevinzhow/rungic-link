@@ -63,6 +63,9 @@ Map<String, (Color, Color)> _colors() {
     'positive': pair((c) => c.positive), 'attention': pair((c) => c.attention),
     'attentionFill': pair((c) => c.attentionFill), 'attentionLine': pair((c) => c.attentionLine),
     'scrim': pair((c) => c.scrim),
+    'phoneIndigo': pair((c) => c.phoneIndigo), 'phoneMagenta': pair((c) => c.phoneMagenta),
+    'phoneViolet': pair((c) => c.phoneViolet), 'phoneCerulean': pair((c) => c.phoneCerulean),
+    'phoneSlate': pair((c) => c.phoneSlate),
   };
 }
 
@@ -216,6 +219,10 @@ void main() {
       }
       for (final MapEntry(key: ground, value: g) in grounds.entries) {
         expect(_contrast(c.faint, g), greaterThanOrEqualTo(3), reason: '$look faint on $ground');
+        // A phone's colour is a mark (the dot beside its name).
+        for (final name in ['indigo', 'magenta', 'violet', 'cerulean', 'slate']) {
+          expect(_contrast(c.phone(name), g), greaterThanOrEqualTo(3), reason: '$look phone $name on $ground');
+        }
       }
       // Primary buttons, enabled and disabled (the dial button), and hang up.
       expect(_contrast(c.strongInk, c.strong), greaterThanOrEqualTo(4.5), reason: '$look strongInk on strong');

@@ -17,3 +17,4 @@ number stay there:
 | 116 | [Rungic's own network](https://github.com/kevinzhow/Rungic/blob/main/docs/116-own-network.md) |
 | 124 | [Android's screen for a paired computer (the phone side)](https://github.com/kevinzhow/Rungic/blob/main/docs/124-android-screen.md) |
 | 126 | [Rungic's services on a phone without root](https://github.com/kevinzhow/Rungic/blob/main/docs/126-nonroot-services.md) |
+| 129 | [Gateway mode: the gateway on another Linux computer, the phone dialling out to it](https://github.com/kevinzhow/Rungic/blob/main/docs/129-gateway-mode.md) |

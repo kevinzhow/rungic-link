@@ -112,7 +112,7 @@ VoIP 推送可能在应用没运行时把它拉起来，这时没有窗口场景
 - `ios/Runner/Runner.entitlements`：`aps-environment`（文件里是 `development`，App Store 导出时 Xcode 换成 `production`）和上面的两个钥匙串访问组；`ios/NotificationService/NotificationService.entitlements`：共享访问组。
 - `UIBackgroundModes`：`audio`、`remote-notification`、`voip`。
 - 扩展装在 Runner 的“Embed Foundation Extensions”里，放在 Flutter 的“Thin Binary”脚本之前。扩展的版本号和应用一样取 Flutter 的 `FLUTTER_BUILD_NAME` / `FLUTTER_BUILD_NUMBER`（它的构建配置以 `Flutter/Debug.xcconfig`、`Release.xcconfig` 为基础）。
-- 构建号 2（`pubspec.yaml` 的 `0.1.0+2`）。
+- 构建号 2（那时 `pubspec.yaml` 是 `0.1.0+2`）。`pubspec.yaml` 现在是 `0.1.0+7`，即 Android 在 Play 内部测试的 versionCode 7；iOS 的构建号由 `tool/build-ios.sh archive <构建号>` 显式给。
 - 开发者后台：Xcode 自动签名（`-allowProvisioningUpdates`）注册了扩展的 App ID 和它的 App Store 描述文件；App ID `com.kevinzhow.rungiclink` 的推送能力在构建 1 时就已开着。见 §10.3。
 
 ## 7. 推送里有什么（加密）

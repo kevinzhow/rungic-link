@@ -1,7 +1,7 @@
 name: rungic_link_desktop
 description: "Rungic Link for the computer: SMS, calls and remote desktop from a paired Rungic phone (docs/123)."
 publish_to: 'none'
-version: 0.1.0+2
+version: 0.1.0+7
 
 environment:
   sdk: ^3.13.0
@@ -34,8 +34,11 @@ dependencies:
   # RemoteSurface's RDP session engine, view and Apple presentation plugin: RemoteSurfaceKit, the
   # public part of RemoteSurface (its packages/remote_surface_kit up to RemoteSurface commit
   # b580591, branch alice/remote-surface-ios). The native engine it loads (librdpbridge) is not
-  # public: it is built by RemoteSurface's native/build-*.sh at b580591 (RUNGIC_RDP_NATIVE in
-  # tool/build-*.sh).
+  # public: it is built by RemoteSurface's native/build-*.sh (RUNGIC_RDP_NATIVE in tool/build-*.sh)
+  # at 0298a85, the commit after b580591, which keeps one picture per session on Android so several
+  # desktops stay live; android/app/.../RdpTexturePlugin.kt is that commit's copy. RemoteSurfaceKit
+  # does not have 0298a85's Dart side yet (Android's wakes routed by session, a lost picture asked
+  # for again).
   remote_surface_kit:
     git:
       url: https://github.com/kevinzhow/RemoteSurfaceKit

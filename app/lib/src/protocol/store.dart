@@ -114,8 +114,9 @@ class PhoneRecord {
 }
 
 /// `phones.json` in the app's support folder: `phones`, the paired phones in pairing order, and
-/// `active`, the id of the one on view (app/phones.dart; absent in a file written by a version
-/// that knew one phone, which read only the first record).
+/// beside them what app/phones.dart keeps about the workspace ([loadMeta]: each phone's colour, the
+/// phone and SIM last used, the lists' filters). A file from a version that knew one phone has only
+/// `phones`; one from the version with a phone on view also has `active`.
 class PhoneStore {
   PhoneStore(this.file);
 
@@ -126,8 +127,8 @@ class PhoneStore {
     return [for (final p in json['phones'] as List? ?? const []) PhoneRecord.fromJson(p as Map<String, Object?>)];
   }
 
-  /// The phone on view; null before there were several.
-  Future<String?> loadActive() async => (await _read())['active'] as String?;
+  /// Everything in the file but `phones`.
+  Future<Map<String, Object?>> loadMeta() async => {...await _read()}..remove('phones');
 
   Future<Map<String, Object?>> _read() async {
     try {
@@ -137,10 +138,11 @@ class PhoneStore {
     }
   }
 
-  Future<void> save(List<PhoneRecord> phones, {String? active}) async {
+  /// Writes [phones] and [meta] (app/phones.dart's keys) in place of what was there.
+  Future<void> save(List<PhoneRecord> phones, {Map<String, Object?> meta = const {}}) async {
     await file.parent.create(recursive: true);
     final next = File('${file.path}.new');
-    await next.writeAsString(jsonEncode({'phones': [for (final p in phones) p.toJson()], 'active': ?active}), flush: true);
+    await next.writeAsString(jsonEncode({'phones': [for (final p in phones) p.toJson()], ...meta}), flush: true);
     await next.rename(file.path);
   }
 }

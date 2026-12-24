@@ -10,6 +10,7 @@ export 'field.dart';
 export 'icon.dart';
 export 'list.dart';
 export 'nav.dart';
+export 'phone.dart';
 export 'pressable.dart';
 export 'sheet.dart';
 export 'inline.dart';

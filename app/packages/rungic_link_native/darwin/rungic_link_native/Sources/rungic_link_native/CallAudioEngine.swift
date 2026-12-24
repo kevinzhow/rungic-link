@@ -58,12 +58,38 @@ public final class CallAudioEngine {
   /// 麦克风测试's experiment: what binding the input to the default input device returned.
   private var pinResult: String?
 
+  /// The audio the last [start] began, for [addMicrophone]; [stop] and the next [start] end it.
+  /// Restarting the engine within it (the 回声消除 switch, the microphone added) keeps it.
+  public private(set) var session = 0
+
   /// [sink] is called on the main queue with each uplink chunk. A call decides [voiceProcessing]
   /// by its input device; 麦克风测试 can force it, and with [pinInput] (`before` or `after`
   /// enabling voice processing) bind the input to the system's default input explicitly.
   public func start(microphone: Bool, voiceProcessing: Bool = true, pinInput: String = "none",
              _ sink: @escaping (Data) -> Void) throws {
-    stop()
+    session += 1
+    try run(microphone: microphone, voiceProcessing: voiceProcessing, pinInput: pinInput, sink)
+  }
+
+  /// The microphone in place of the silence, for audio [start]ed without it while access was
+  /// asked: the engine starts again with it, to the same sink (sound of the phone's already
+  /// queued for playback is dropped). Nothing once that [session] stopped or another started.
+  /// Returns whether the microphone is open; when it cannot open, the silence starts again (and
+  /// if even that fails, the error is thrown).
+  public func addMicrophone(session: Int, voiceProcessing: Bool = true, pinInput: String = "none") throws -> Bool {
+    guard session == self.session, let sink else { return false }
+    if usesMicrophone { return true }
+    do {
+      try run(microphone: true, voiceProcessing: voiceProcessing, pinInput: pinInput, sink)
+      return true
+    } catch {
+      try run(microphone: false, voiceProcessing: voiceProcessing, pinInput: pinInput, sink)
+      return false
+    }
+  }
+
+  private func run(microphone: Bool, voiceProcessing: Bool, pinInput: String, _ sink: @escaping (Data) -> Void) throws {
+    halt()
     self.sink = sink
     let engine = AVAudioEngine()
     guard let toPlayback = AVAudioConverter(from: wire, to: playback) else {
@@ -72,25 +98,33 @@ public final class CallAudioEngine {
     let player = AVAudioPlayerNode()
     engine.attach(player)
     engine.connect(player, to: engine.mainMixerNode, format: playback)
-    if microphone {
-      try tapMicrophone(of: engine, voiceProcessing: voiceProcessing, pinInput: pinInput, sink)
-    } else {
-      let timer = DispatchSource.makeTimerSource(queue: .main)
-      let chunk = Data(count: chunkBytes)              // 20 ms of silence
-      timer.schedule(deadline: .now(), repeating: .milliseconds(20))
-      timer.setEventHandler { sink(chunk) }
-      silence = timer
+    // Kept before it runs, so that a start that fails is undone by halt() (the tap, voice
+    // processing): the silence that follows a microphone that would not start runs clean.
+    self.engine = engine
+    self.player = player
+    self.toPlayback = toPlayback
+    do {
+      if microphone {
+        try tapMicrophone(of: engine, voiceProcessing: voiceProcessing, pinInput: pinInput, sink)
+      }
+      engine.prepare()
+      try engine.start()
+    } catch {
+      halt()
+      throw error
     }
-    engine.prepare()
-    try engine.start()
     #if os(macOS)
     if microphone { captureDevice = AudioInputs.current(of: engine.inputNode) }  // VPIO picks its devices on start
     #endif
     player.play()
-    silence?.resume()
-    self.engine = engine
-    self.player = player
-    self.toPlayback = toPlayback
+    if !microphone {
+      let timer = DispatchSource.makeTimerSource(queue: .main)
+      let chunk = Data(count: chunkBytes)              // 20 ms of silence
+      timer.schedule(deadline: .now(), repeating: .milliseconds(20))
+      timer.setEventHandler { sink(chunk) }
+      timer.resume()
+      silence = timer
+    }
   }
 
   private func tapMicrophone(of engine: AVAudioEngine, voiceProcessing: Bool, pinInput: String,
@@ -251,9 +285,9 @@ public final class CallAudioEngine {
   public func setVoiceProcessing(_ on: Bool) throws {
     guard let sink, usesMicrophone, on != voiceProcessing else { return }
     do {
-      try start(microphone: true, voiceProcessing: on, sink)
+      try run(microphone: true, voiceProcessing: on, pinInput: "none", sink)
     } catch {
-      try? start(microphone: true, voiceProcessing: !on, sink)
+      try? run(microphone: true, voiceProcessing: !on, pinInput: "none", sink)
       throw error
     }
   }
@@ -286,6 +320,11 @@ public final class CallAudioEngine {
   }
 
   public func stop() {
+    session += 1
+    halt()
+  }
+
+  private func halt() {
     silence?.cancel()
     silence = nil
     playedLock.lock()

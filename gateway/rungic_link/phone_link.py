@@ -3,7 +3,7 @@
 
 Loaded only when RUNGIC_PHONE_LINK names the phone's folder (gateway.from_settings): the gateway on the
 phone never imports this module and offers none of its ALPNs. The phone's side of these ALPNs (the
-Rungic helper app) is specified in Rungic's gateway-mode design.
+Rungic helper app) is specified in Rungic's gateway-mode design (Rungic docs/129).
 
   rl-phone-pair/1  登记: Link's commit-reveal and six digits (pairing.py) with the label
                    rungic-link-phone-v1, confirmed on both sides: the helper, and `rungic-gateway

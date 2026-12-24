@@ -343,16 +343,22 @@ class NativeCallAudio extends ChangeNotifier implements CallAudioDevice {
   ///
   /// One capture at a time (one engine, one event channel): a new one ends the previous one's
   /// stream first, so a call taking over from 麦克风测试 keeps its microphone.
+  ///
+  /// The microphone's chunks are listened to before `audioStart`: its answer can wait for the
+  /// microphone permission, and Android meanwhile already sends the uplink's silence (the phone's
+  /// CallDaemon ends a call's sound after 5 s without uplink), which has to reach the call.
   Stream<Uint8List> capture({VoiceProcessing voiceProcessing = VoiceProcessing.auto, String? pinInput}) {
     final chunks = StreamController<Uint8List>();
     chunks.onListen = () async {
       final previous = _chunks;
       _chunks = chunks;
+      _watch = null;
       await _microphone?.cancel();
       _microphone = null;
       if (previous != null && !previous.isClosed) unawaited(previous.close());
       started = const {};
       speaker = false;
+      StreamSubscription<Object?>? subscription;
       try {
         final auto = voiceProcessing == VoiceProcessing.auto;
         final on = switch (voiceProcessing) {
@@ -360,23 +366,31 @@ class NativeCallAudio extends ChangeNotifier implements CallAudioDevice {
           VoiceProcessing.off => false,
           VoiceProcessing.auto => await _autoVoiceProcessing(),
         };
-        final reply = await _channel.invokeMapMethod<String, Object?>('audioStart', {'voiceProcessing': on, 'pinInput': ?pinInput});
-        started = {...?reply, 'auto': auto};
-        microphone = started['microphone'] != false;
-        debug.restart();
-        notifyListeners();
-        final watch = _watch = auto ? SilenceWatch() : null;
-        _microphone = NativeBridge._microphone.receiveBroadcastStream().listen(
+        if (!identical(_chunks, chunks)) return;      // replaced or stopped meanwhile
+        SilenceWatch? watch;
+        subscription = _microphone = NativeBridge._microphone.receiveBroadcastStream().listen(
           (chunk) {
             final raw = chunk as Uint8List;
-            if (watch != null && started['voiceProcessing'] == true && watch.add(raw)) {
+            final net = watch;
+            if (net != null && started['voiceProcessing'] == true && net.add(raw)) {
               unawaited(setVoiceProcessing(false, fallback: true));
             }
             chunks.add(debug.process(raw));
           },
           onError: chunks.addError,
         );
+        final reply = await _channel.invokeMapMethod<String, Object?>('audioStart', {'voiceProcessing': on, 'pinInput': ?pinInput});
+        if (!identical(_chunks, chunks)) return;      // a newer capture took over while this one waited
+        started = {...?reply, 'auto': auto};
+        microphone = started['microphone'] != false;
+        debug.restart();
+        notifyListeners();
+        watch = _watch = auto ? SilenceWatch() : null;
       } on PlatformException catch (e) {
+        if (subscription != null) {
+          if (identical(_microphone, subscription)) _microphone = null;
+          await subscription.cancel();
+        }
         chunks.addError(e);
         await chunks.close();
       }

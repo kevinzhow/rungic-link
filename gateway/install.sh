@@ -5,7 +5,7 @@
 # PREFIX/bin/rungic-link, rungic-link-client; PREFIX/lib/rungic-link/rungic_link/*.py;
 # PREFIX/lib/systemd/user/rungic-link.service (not enabled: pairing a computer is opt-in). The
 # launchers and the unit expect PREFIX=/usr: they look in /usr/lib/rungic-link and run
-# /usr/bin/rungic-link. The Agent app's pairing page, which is only on Rungic branches, also looks in
+# /usr/bin/rungic-link. The Agent app's pairing page (Rungic's LinkPairPage.qml) also looks in
 # /usr/lib/rungic-link. Python 3 standard library, plus openssl at run time and, if it is there,
 # python3-dbus (it keeps the phone's screen on while a computer views its desktop).
 set -eu

@@ -18,6 +18,7 @@ import 'package:rungic_link_desktop/src/protocol/phone_link.dart';
 import 'package:rungic_link_desktop/src/protocol/store.dart';
 import 'package:rungic_link_desktop/src/protocol/streams.dart';
 import 'package:rungic_link_desktop/src/protocol/wire.dart';
+import 'package:rungic_link_desktop/src/ui/shell.dart';
 
 final fixture = File('test/fixtures/gateway.py');
 final gatewaySource = File('../gateway/rungic_link/gateway.py');
@@ -61,11 +62,11 @@ void main() {
     final computer = LinkIdentity.generate();
 
     // §4: the code here is the one the phone shows; the phone keeps the grants its person ticked.
-    final pending = await PendingPairing.start(where, computer, name: 'Kevin 的 MacBook');
+    final pending = await PendingPairing.start(where, computer, name: '书房的 MacBook');
     expect(pending.info.phoneId, phoneId);
     final paired = pending.confirm();
     final shown = await line();
-    expect(shown, {'code': pending.code, 'computerId': computer.id, 'name': 'Kevin 的 MacBook'});
+    expect(shown, {'code': pending.code, 'computerId': computer.id, 'name': '书房的 MacBook'});
     expect((await paired).grants, ['sms', 'desktop']);
 
     // §5: the paired certificate opens the control connection; hello reports the port.
@@ -117,6 +118,71 @@ void main() {
       throwsA(isA<LinkError>().having((e) => e.code, 'code', 'not_granted')),
     );
   }, skip: bridgeSkip, timeout: const Timeout(Duration(minutes: 2)));
+
+  // covers: desktop.rungic-link-mac/E3
+  test('a computer the phone has removed is told so; a phone not there is only offline', () async {
+    // 2026-12-23, a phone in 网关模式: Rungic 助手 removed this computer, the gateway refused its certificate
+    // (CERTIFICATE_VERIFY_FAILED) and Link said 「手机不在线：closed before hello」.
+    final gateway = await Process.start('python3', [fixture.path]);
+    var exited = false;
+    addTearDown(() async {
+      if (exited) return;
+      await gateway.stdin.close();
+      await gateway.exitCode.timeout(const Duration(seconds: 10), onTimeout: () {
+        gateway.kill();
+        return -1;
+      });
+    });
+    final errors = StringBuffer();
+    gateway.stderr.transform(utf8.decoder).listen(errors.write);
+    final lines = StreamIterator(gateway.stdout.transform(utf8.decoder).transform(const LineSplitter()));
+    Future<Map<String, Object?>> line() async {
+      if (!await lines.moveNext().timeout(const Duration(seconds: 30))) fail('the gateway exited: $errors');
+      return jsonDecode(lines.current) as Map<String, Object?>;
+    }
+
+    final listening = await line();
+    final where = Endpoint('127.0.0.1', listening['port'] as int);
+    final computer = LinkIdentity.generate();
+    final pending = await PendingPairing.start(where, computer, name: '书房的 MacBook');
+    final paired = pending.confirm();
+    await line();
+    await paired;
+    gateway.stdin.writeln('forget ${computer.id}');
+    expect(await line(), {'forgot': computer.id});
+
+    final folder = await Directory.systemTemp.createTemp('rungic-link-interop-');
+    addTearDown(() => folder.delete(recursive: true));
+    final link = PhoneLink(identity: computer, store: PhoneStore(File('${folder.path}/phones.json')),
+                           retryDelays: const [Duration(milliseconds: 200)]);
+    addTearDown(link.dispose);
+    await link.start();
+    await link.adopt(await paired);
+    Future<void> offline() async {
+      final deadline = DateTime.now().add(const Duration(seconds: 15));
+      while (link.status != LinkStatus.offline) {
+        if (DateTime.now().isAfter(deadline)) fail('not offline: ${link.status} ${link.lastError} $errors');
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+    }
+    await offline();
+    expect(link.lastError?.code, 'not_paired', reason: '${link.lastError}');
+    expect(OfflineNotice.offline(link, here: '这台电脑'), '手机已经移除了这台电脑的配对，请重新配对：在设置里移除这台手机，再添加手机。');
+    expect(OfflineNotice.offline(link, here: '这台设备', name: 'X70'), 'X70 已经移除了这台设备的配对，请重新配对：在设置里移除这台手机，再添加手机。');
+
+    // The gateway gone: nobody answers, and the words say only that, with the reason.
+    await gateway.stdin.close();
+    await gateway.exitCode.timeout(const Duration(seconds: 10));
+    exited = true;
+    final deadline = DateTime.now().add(const Duration(seconds: 15));
+    while (link.lastError?.code == 'not_paired') {
+      if (DateTime.now().isAfter(deadline)) fail('still not_paired after the gateway left');
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    await offline();
+    expect(OfflineNotice.offline(link, here: '这台电脑'), startsWith('手机不在线：'));
+    expect(OfflineNotice.offline(link, here: '这台电脑'), isNot(contains('配对')));
+  }, skip: skip, timeout: const Timeout(Duration(minutes: 2)));
 
   // covers: desktop.rungic-link-mac/E1 desktop.rungic-link-mac/E2
   test('two computers paired with one phone both get their control connection', () async {

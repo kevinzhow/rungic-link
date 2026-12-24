@@ -155,46 +155,37 @@ void main() {
   });
 
   // covers: desktop.rungic-link-android-client/E9
-  testWidgets('the remote desktop page: ground to the edges, header and picture in the safe area', (tester) async {
-    final services = await _show(tester, _portrait, padding: EdgeInsets.only(top: _statusBar, bottom: _navBar),
-                                 section: Section.desktop);
-    unawaited(Navigator.of(tester.element(find.byType(LinkShell))).push(
-      PageRouteBuilder<void>(pageBuilder: (_, _, _) => DesktopPage(services: services)),
-    ));
+  testWidgets('the remote desktop page: ground to the edges, tabs and picture in the safe area', (tester) async {
+    await _show(tester, _portrait, padding: EdgeInsets.only(top: _statusBar, bottom: _navBar), section: Section.desktop);
+    await tester.tap(find.text('手机的桌面'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     final page = find.byType(DesktopPage);
-    final ground = find.descendant(of: page, matching: find.byType(ColoredBox)).first;
+    expect(page, findsOneWidget);
+    final ground = find.ancestor(of: find.byType(DesktopSection), matching: find.byType(ColoredBox)).last;
     expect(_rect(tester, ground), Offset.zero & _portrait);
-    final back = find.descendant(of: page, matching: find.byType(RIconButton)).first;
-    expect(_rect(tester, back).top, greaterThanOrEqualTo(_statusBar));
+    expect(_rect(tester, find.byType(RDesktopTab)).top, greaterThanOrEqualTo(_statusBar));
     final body = tester.element(find.descendant(of: page, matching: find.byType(REmptyState)).first);
     expect(MediaQuery.paddingOf(body), EdgeInsets.zero);
     expect(tester.getRect(find.byElementPredicate((e) => e == body)).bottom, lessThanOrEqualTo(_portrait.height - _navBar));
-    Navigator.of(tester.element(page)).pop();
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
     await _close(tester);
   });
 
   // covers: desktop.rungic-link-android-client/E9
-  testWidgets('the picture takes the screen edges from the back gesture only while the remote desktop page is on screen',
+  testWidgets('the picture takes the screen edges from the back gesture only while a desktop tab is on screen',
               (tester) async {
     void become(List<AppLifecycleState> states) => states.forEach(tester.binding.handleAppLifecycleStateChanged);
     become([AppLifecycleState.resumed]);
     final asks = <Object?>[];
-    final services = await _show(tester, _portrait, padding: EdgeInsets.only(top: _statusBar, bottom: _navBar),
-                                 section: Section.desktop);
+    await _show(tester, _portrait, padding: EdgeInsets.only(top: _statusBar, bottom: _navBar), section: Section.desktop);
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('rungic_link/native'), (call) async {
       if (call.method == 'edgeGestures') asks.add((call.arguments as Map)['picture']);
       return null;
     });
     addTearDown(muteNativeChannels);
-    // The app's start and the shell's pages keep the system's edge swipe.
+    // The app's start, the shell's pages and the desktop list keep the system's edge swipe.
     expect(asks, isEmpty);
-    unawaited(Navigator.of(tester.element(find.byType(LinkShell))).push(
-      PageRouteBuilder<void>(pageBuilder: (_, _, _) => DesktopPage(services: services)),
-    ));
+    await tester.tap(find.text('手机的桌面'));
     await tester.pump();
     expect(asks, [true]);
     await tester.pump(const Duration(milliseconds: 400));
@@ -203,15 +194,28 @@ void main() {
     expect(asks, [true, false]);
     become([AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]);
     expect(asks, [true, false, true]);
-    // 断开并返回: given back at the pop, before the exit transition, and never asked for again.
-    await tester.tap(find.descendant(of: find.byType(DesktopPage), matching: find.byType(RIconButton)).first);
+    // 回到列表 (the tab stays connected): the edges go back at once; the tab again: the picture's.
+    await tester.tap(find.bySemanticsLabel('回到列表（不断开）'));
     await tester.pump();
-    expect(asks.sublist(3), [false]);
+    expect(asks, [true, false, true, false]);
+    await tester.tap(find.text('手机的桌面'));
+    await tester.pump();
+    expect(asks.last, isTrue);
+    // Another section with the tab still open: the system's; closing the tab: never asked again.
+    await tester.tap(find.text('短信').last);
+    await tester.pump();
+    expect(asks.last, isFalse);
+    await tester.tap(find.text('远程桌面').last);
+    await tester.pump();
+    expect(asks.last, isTrue);
+    await tester.tap(find.descendant(of: find.byType(RDesktopTab), matching: find.byType(RPressable)).last);
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.byType(DesktopPage), findsNothing);
+    final closedAt = asks.length;
+    expect(asks.last, isFalse);
     become([AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]);
     become([AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]);
-    expect(asks.sublist(3), everyElement(isFalse));
+    expect(asks.sublist(closedAt), everyElement(isFalse));
     await _close(tester);
   });
 
