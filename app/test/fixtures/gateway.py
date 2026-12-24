@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
 """The real phone gateway (gateway/rungic_link) on 127.0.0.1, for the desktop client's
 interop test (test/gateway_interop_test.dart). Its platform bridge is the contracts' stand-in
-(gateway/tests/support/contracts.py) and its RDP target an echo server; the phone's person always says “一致”
+(gateway/tests/support/contracts.py), reached through Rungic's rungic_platform_transport
+(RUNGIC_SRC=<a Rungic checkout>), and its RDP target an echo server; the phone's person always says “一致”
 and ticks sms and desktop. Prints one JSON line {"port", "phoneId"} when listening, one line
 {"code"} when a pairing reaches the phone's confirmation, and runs until stdin closes. An argument
 is the port to listen on (default: any free one)."""

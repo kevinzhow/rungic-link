@@ -39,6 +39,8 @@ jobs:
         run: flutter test
       - name: app
         working-directory: app
+        env:
+          RUNGIC_SRC: ${{ github.workspace }}/.rungic
         run: flutter test
 
   gateway:

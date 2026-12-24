@@ -22,8 +22,20 @@ import 'package:rungic_link_desktop/src/protocol/wire.dart';
 final fixture = File('test/fixtures/gateway.py');
 final gatewaySource = File('../gateway/rungic_link/gateway.py');
 
+/// The gateway reaches the platform bridge (status, SMS) through Rungic's rungic_platform_transport,
+/// found in a Rungic checkout named by RUNGIC_SRC.
+bool get rungicTransport {
+  final root = Platform.environment['RUNGIC_SRC'];
+  return root != null && root.isNotEmpty && File('$root/shared/platform/rungic_platform_transport.py').existsSync();
+}
+
 void main() {
   final skip = gatewaySource.existsSync() ? false : 'the gateway source (../gateway) is not next to this app';
+  final bridgeSkip = skip != false
+      ? skip
+      : rungicTransport
+          ? false
+          : 'needs a Rungic checkout in RUNGIC_SRC (shared/platform/rungic_platform_transport.py)';
 
   // covers: desktop.rungic-link-mac/E1 desktop.rungic-link-mac/E2 desktop.rungic-link-mac/E3 desktop.rungic-link-mac/E4
   test('pairs with the real gateway, then talks to it as the paired computer', () async {
@@ -104,7 +116,7 @@ void main() {
       link.openStream(Alpn.audio, {'call': '1', ...audioFormat}),
       throwsA(isA<LinkError>().having((e) => e.code, 'code', 'not_granted')),
     );
-  }, skip: skip, timeout: const Timeout(Duration(minutes: 2)));
+  }, skip: bridgeSkip, timeout: const Timeout(Duration(minutes: 2)));
 
   // covers: desktop.rungic-link-mac/E1 desktop.rungic-link-mac/E2
   test('two computers paired with one phone both get their control connection', () async {

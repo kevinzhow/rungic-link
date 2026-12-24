@@ -39,6 +39,8 @@ RUNGIC_SRC = os.environ.get('RUNGIC_SRC')
 
 def rungic_source(folder):
     return [Path(RUNGIC_SRC) / folder] if RUNGIC_SRC else []
+
+
 log = logging.getLogger('rungic-link')
 
 
