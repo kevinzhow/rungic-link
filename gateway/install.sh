@@ -2,9 +2,12 @@
 # SPDX-License-Identifier: MIT
 # Installs the phone gateway the way a platform package ships it:
 #   gateway/install.sh DESTDIR [PREFIX=/usr]
-# PREFIX/bin/rungic-link, rungic-link-client; PREFIX/lib/rungic-link/rungic_link/*.py (the launchers
-# and the Agent app's pairing page look there); PREFIX/lib/systemd/user/rungic-link.service (not
-# enabled: pairing a computer is opt-in). Python 3 standard library only, plus openssl at run time.
+# PREFIX/bin/rungic-link, rungic-link-client; PREFIX/lib/rungic-link/rungic_link/*.py;
+# PREFIX/lib/systemd/user/rungic-link.service (not enabled: pairing a computer is opt-in). The
+# launchers and the unit expect PREFIX=/usr: they look in /usr/lib/rungic-link and run
+# /usr/bin/rungic-link. The Agent app's pairing page, which is only on Rungic branches, also looks in
+# /usr/lib/rungic-link. Python 3 standard library, plus openssl at run time and, if it is there,
+# python3-dbus (it keeps the phone's screen on while a computer views its desktop).
 set -eu
 dest=${1:?usage: install.sh DESTDIR [PREFIX]}
 prefix=${2:-/usr}
