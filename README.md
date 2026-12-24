@@ -1,8 +1,8 @@
 # Rungic Link
 
-Rungic Link pairs a computer or another phone with a Rungic phone: texts, calls (with the call's
+Rungic Link pairs a computer or another phone with a [Rungic](https://github.com/kevinzhow/Rungic) phone: texts, calls (with the call's
 sound on the paired device), remote desktop and Android's own screen, on the local network or over
-Tailscale, plus pushes while the app is away.
+[Tailscale](https://tailscale.com), plus pushes while the app is away.
 
 | Path | What |
 |---|---|
@@ -18,7 +18,7 @@ The gateway runs on the phone and reaches the phone through Rungic's own service
 kinds of phone:
 
 - **A rooted phone with the Rungic image.** Rungic's supervisors start the services as root.
-- **An ordinary Android phone without root.** The gateway runs in Appine, Rungic's Linux that needs
+- **An ordinary Android phone without root.** The gateway runs in [Appine](https://github.com/mthli/appine), the Linux that needs
   no root, and Rungic's services run with the shell user's permissions (what `adb shell` gets). They
   are started in one of two ways:
   - **wired**: the phone is plugged into a computer over USB, and the computer's adb starts them;
@@ -53,6 +53,15 @@ Rungic's main branch). The push relay's address and certificate pin come from th
 `/usr/share/rungic-link/push.json` or from `~/.config/rungic-link/config.json`.
 
 Rungic builds its image package from a pinned commit of this repository (`gateway/install.sh`).
+
+## Related projects
+
+- [Rungic](https://github.com/kevinzhow/Rungic): the phone system the gateway runs on, and the source of its services.
+- [Appine](https://github.com/mthli/appine): Linux on an Android phone without root; it hosts the gateway on such phones.
+- [RemoteSurfaceKit](https://github.com/kevinzhow/RemoteSurfaceKit): the RDP engine behind the remote desktop.
+- [charcoal-flutter](https://github.com/kevinzhow/charcoal-flutter): the app shell's design system (`charcoal_ui`).
+- [scrcpy](https://github.com/Genymobile/scrcpy): its server shows and controls Android's own screen.
+- [Tailscale](https://tailscale.com): one way to reach the phone when it isn't on the same network.
 
 ## Development
 
