@@ -508,10 +508,10 @@ packages:
   remote_surface_kit:
     dependency: "direct main"
     description:
-      path: "packages/remote_surface_kit"
-      ref: b580591634770cbeff6d570dac203e268344377b
-      resolved-ref: b580591634770cbeff6d570dac203e268344377b
-      url: "https://github.com/Myoland/RemoteSurface.git"
+      path: "."
+      ref: "3ff8bf8fd0abf8cf2958380a97551147777069d9"
+      resolved-ref: "3ff8bf8fd0abf8cf2958380a97551147777069d9"
+      url: "https://github.com/kevinzhow/RemoteSurfaceKit"
     source: git
     version: "0.1.0"
   rungic_link_native:

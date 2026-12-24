@@ -31,15 +31,15 @@ dependencies:
       url: https://github.com/kevinzhow/charcoal-flutter.git
       path: packages/charcoal_ui
       ref: 594a2f656444ced34fc46611fd52c993c4ff9076
-  # The RDP engine split out of RemoteSurface (Myoland/RemoteSurface#26, not merged yet), with its
-  # iOS side: branch alice/remote-surface-ios, which is main plus #26 plus the iOS build
-  # (native/build-ios.sh), the plugin's darwin/ sources for both Apple platforms and the bridge
-  # loaded from rdpbridge.framework.
+  # RemoteSurface's RDP session engine, view and Apple presentation plugin: RemoteSurfaceKit, the
+  # public part of RemoteSurface (its packages/remote_surface_kit up to RemoteSurface commit
+  # b580591, branch alice/remote-surface-ios). The native engine it loads (librdpbridge) is not
+  # public: it is built by RemoteSurface's native/build-*.sh at b580591 (RUNGIC_RDP_NATIVE in
+  # tool/build-*.sh).
   remote_surface_kit:
     git:
-      url: https://github.com/Myoland/RemoteSurface.git
-      path: packages/remote_surface_kit
-      ref: b580591634770cbeff6d570dac203e268344377b
+      url: https://github.com/kevinzhow/RemoteSurfaceKit
+      ref: 3ff8bf8fd0abf8cf2958380a97551147777069d9
 
 dev_dependencies:
   flutter_test:

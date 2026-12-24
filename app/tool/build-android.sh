@@ -6,7 +6,7 @@
 #
 # arm64 (arm64-v8a, phones) is the default; x64 (x86_64) is for the emulator; both give one APK
 # with both ABIs. RUNGIC_RDP_NATIVE is what RemoteSurface's native/build-android.sh stages, at the
-# commit pubspec.yaml pins for remote_surface_kit: one directory per ABI with librdpbridge.so and
+# RemoteSurface commit pubspec.yaml names: one directory per ABI with librdpbridge.so and
 # the libraries it needs. They are copied into android/app/src/main/jniLibs/ (gitignored, replaced
 # on every run) and packaged as RemoteSurface's own app packages them. Without RUNGIC_RDP_NATIVE
 # the APK still builds and only the remote desktop is missing (Dart says the engine is not

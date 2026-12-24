@@ -15,8 +15,6 @@ env:
 jobs:
   flutter:
     runs-on: ubuntu-latest
-    env:
-      REMOTE_SURFACE_TOKEN: ${{ secrets.REMOTE_SURFACE_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -31,10 +29,6 @@ jobs:
         with:
           flutter-version: ${{ steps.fvm.outputs.flutter }}
           channel: stable
-      # remote_surface_kit (app/pubspec.yaml) is a git dependency on a private repository.
-      - name: Access to RemoteSurface
-        if: env.REMOTE_SURFACE_TOKEN != ''
-        run: git config --global url."https://x-access-token:${REMOTE_SURFACE_TOKEN}@github.com/Myoland/".insteadOf "https://github.com/Myoland/"
       - name: packages/rungic_ui
         working-directory: packages/rungic_ui
         env:

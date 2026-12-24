@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Copy RemoteSurfaceKit's prebuilt native libraries into the app (Contents/Frameworks), as
 # RemoteSurface's embed-native.sh does. They are built outside Xcode by RemoteSurface's
-# native/build-macos.sh (at the commit pubspec.yaml pins); RUNGIC_RDP_NATIVE is its output folder
-# (native/bridge/build). Without it the app builds and runs, and only the remote desktop is missing.
+# native/build-macos.sh (at the RemoteSurface commit pubspec.yaml names); RUNGIC_RDP_NATIVE is its
+# output folder (native/bridge/build). Without it the app builds and runs, and only the remote
+# desktop is missing.
 set -euo pipefail
 native=${RUNGIC_RDP_NATIVE:-}
 if [[ -z "$native" ]]; then

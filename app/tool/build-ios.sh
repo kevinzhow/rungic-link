@@ -6,8 +6,8 @@
 #   tool/build-ios.sh simulator [--release]
 #   tool/build-ios.sh archive <build number> <output folder>
 #
-# RUNGIC_RDP_NATIVE is the output of RemoteSurface's native/build-ios.sh at the commit pubspec.yaml
-# pins for remote_surface_kit: one xcframework per library (arm64 device and arm64 simulator) and
+# RUNGIC_RDP_NATIVE is the output of RemoteSurface's native/build-ios.sh at the RemoteSurface
+# commit pubspec.yaml names: one xcframework per library (arm64 device and arm64 simulator) and
 # runtime-frameworks.txt. The Xcode phase ios/embed-rdp-engine.sh copies the slice being built
 # into Runner.app/Frameworks. Without it the app still builds and only the remote desktop and
 # Android's screen are missing (Dart says the engine is not packaged).

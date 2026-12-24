@@ -4,8 +4,8 @@
 #   RUNGIC_RDP_NATIVE=<RemoteSurface checkout>/native/bridge/build \
 #   [DEVELOPER_ID='Developer ID Application: … (TEAM)'] tool/build-macos.sh [--debug]
 #
-# RUNGIC_RDP_NATIVE is the output of RemoteSurface's native/build-macos.sh at the commit
-# pubspec.yaml pins for remote_surface_kit (librdpbridge.dylib and runtime-libraries.txt); the
+# RUNGIC_RDP_NATIVE is the output of RemoteSurface's native/build-macos.sh at the RemoteSurface
+# commit pubspec.yaml names (librdpbridge.dylib and runtime-libraries.txt); the
 # Xcode phase macos/embed-rdp-engine.sh copies it into Contents/Frameworks. Without it the app
 # still builds and only the remote desktop is missing.
 #

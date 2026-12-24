@@ -79,6 +79,8 @@ RUNGIC_SRC=<Rungic checkout> python3 -m pytest -q gateway/tests
 ```
 
 Without `RUNGIC_SRC`, the tests that run Rungic's own code (its design system's QML and icons,
-the platform transport, `rungic-android-host`'s control socket, `own-network`) are skipped. The app depends on RemoteSurface's
-`remote_surface_kit` (a git dependency in `app/pubspec.yaml`). macOS and iOS builds need a Mac
+the platform transport, `rungic-android-host`'s control socket, `own-network`) are skipped. The app depends on
+[RemoteSurfaceKit](https://github.com/kevinzhow/RemoteSurfaceKit) (`remote_surface_kit`, a git dependency in
+`app/pubspec.yaml`). The native engine it loads is not public; builds without it (no `RUNGIC_RDP_NATIVE`) work, and
+only the remote desktop and Android's screen are missing. macOS and iOS builds need a Mac
 (`app/tool/build-macos.sh`, `app/tool/build-ios.sh`); Android: `app/tool/build-android.sh`.

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Copy RemoteSurfaceKit's prebuilt native frameworks into the app (Runner.app/Frameworks), as
 # macos/embed-rdp-engine.sh does for the Mac and RemoteSurface's own ios/embed-native.sh does for
-# its app. They are built outside Xcode by RemoteSurface's native/build-ios.sh (at the commit
-# pubspec.yaml pins); RUNGIC_RDP_NATIVE is its output folder (native/ios/xcframeworks): one
+# its app. They are built outside Xcode by RemoteSurface's native/build-ios.sh (at the RemoteSurface
+# commit pubspec.yaml names); RUNGIC_RDP_NATIVE is its output folder (native/ios/xcframeworks): one
 # xcframework per library, each with an arm64 device slice and an arm64 simulator slice, and
 # runtime-frameworks.txt naming them. Dart and the plugin load the engine at run time, so the
 # Runner links none of it. Without RUNGIC_RDP_NATIVE the app builds and runs, and only the remote
