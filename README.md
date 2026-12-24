@@ -18,7 +18,8 @@ The gateway is what Rungic Link's apps pair with. It reaches the phone through R
 services. There are two setups:
 
 - **A rooted phone with the Rungic image.** The gateway runs on the phone itself, in Rungic's Linux
-  container, and Rungic's supervisor scripts, running as root, start the services.
+  container, and Rungic starts the services on the Android side by itself (the device and call
+  services run as root, the clipboard and screen services as the shell user).
 - **An ordinary Android phone without root (Rungic's gateway mode).** The gateway runs on another
   Linux computer, such as a home server. On the phone, Rungic's services run with the shell user's
   permissions (what `adb shell` gets), and the Rungic helper app starts them through the phone's own
