@@ -2,7 +2,7 @@
 
 Rungic Link pairs a computer or another phone with a Rungic phone: texts, calls (with the call's
 sound on the paired device), remote desktop and Android's own screen, on the local network or over
-a VPN, plus pushes while the app is away.
+Tailscale, plus pushes while the app is away.
 
 | Path | What |
 |---|---|
