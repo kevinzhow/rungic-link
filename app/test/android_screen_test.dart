@@ -7,6 +7,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:charcoal_ui/charcoal_ui.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -373,6 +374,156 @@ void main() {
     final gesture = await tester.startGesture(tester.getCenter(back));
     expect(surface.sent, [(AndroidKey.back.scancode, true)]);
     await gesture.up();
+  });
+
+  // covers: desktop.rungic-link-android-client/E1
+  testWidgets('touch-first: 键盘 becomes 收起键盘 under its tooltip and back, without an error', (tester) async {
+    // X70 2026-12-23 18:40Z: the label changed while the tap's tooltip was up, CharcoalTooltip
+    // rebuilt its overlay in the middle of the build, and the debug build went red.
+    tester.view.physicalSize = const Size(411, 914);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final device = LinkAndroidDevice(
+      surface: _Surface(),
+      request: (op, params) async => const {},
+      events: const Stream.empty(),
+      open: (alpn, header) => throw UnimplementedError(),
+    );
+    var open = false;
+    await tester.pumpWidget(CharcoalApp(
+      home: CharcoalScaffold(
+        body: StatefulBuilder(
+          builder: (context, setState) => Align(
+            alignment: Alignment.bottomCenter,
+            child: AndroidToolbar(device: device, onRotate: () {}, onFiles: () {}, filesOpen: false,
+                                  axis: Axis.horizontal, shortcuts: false,
+                                  onKeyboard: () => setState(() => open = !open), keyboardOpen: open),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.bySemanticsLabel('键盘'));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(find.bySemanticsLabel('收起键盘'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('收起键盘'));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(find.bySemanticsLabel('键盘'), findsOneWidget);
+    await tester.pump(RungicTokens.tooltipShown + RungicTokens.slide);
+  });
+
+  // covers: desktop.rungic-link-android-client/E1
+  testWidgets('a toolbar button’s tooltip goes by itself and never takes the next tap', (tester) async {
+    // X70 2026-12-23 18:55:41Z: 主屏幕, then the tab's × 1.5 s later did nothing; the second × did.
+    tester.view.physicalSize = const Size(720, 914);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final device = LinkAndroidDevice(
+      surface: _Surface(),
+      request: (op, params) async => const {},
+      events: const Stream.empty(),
+      open: (alpn, header) => throw UnimplementedError(),
+    );
+    var closed = 0;
+    var rotated = 0;
+    await tester.pumpWidget(CharcoalApp(
+      home: CharcoalScaffold(
+        body: Column(
+          children: [
+            RIconButton(icon: 'close', label: '关闭', onPressed: () => closed++),
+            const Spacer(),
+            AndroidToolbar(device: device, onRotate: () => rotated++, onFiles: () {}, filesOpen: false,
+                           axis: Axis.horizontal, shortcuts: false, onKeyboard: () {}),
+          ],
+        ),
+      ),
+    ));
+    await tester.tap(find.bySemanticsLabel('主屏幕'));
+    await tester.pump();
+    await tester.pump();                                                // the tooltip's overlay goes in after a frame
+    expect(find.text('主屏幕'), findsOneWidget);                       // the tap's tooltip
+    await tester.tap(find.bySemanticsLabel('关闭'));
+    expect(closed, 1);
+    await tester.tap(find.bySemanticsLabel('旋转'));
+    await tester.pump();
+    await tester.tap(find.bySemanticsLabel('旋转'));
+    expect(rotated, 2);
+    await tester.pump(RungicTokens.tooltipShown);
+    for (var i = 0; i < 3; i++) {
+      await tester.pump(RungicTokens.slide);                            // the fade, then the overlay out
+    }
+    expect(find.text('主屏幕'), findsNothing);
+    expect(find.text('旋转'), findsNothing);
+
+    // A long press: up while the finger holds it, gone 1.5 s after it lifts.
+    final finger = await tester.startGesture(tester.getCenter(find.bySemanticsLabel('主屏幕')));
+    await tester.pump();
+    await tester.pump(RungicTokens.tooltipShown * 2);
+    expect(find.text('主屏幕'), findsOneWidget);
+    await finger.up();
+    await tester.pump(RungicTokens.tooltipShown * 0.5);
+    expect(find.text('主屏幕'), findsOneWidget);
+    await tester.pump(RungicTokens.tooltipShown);
+    for (var i = 0; i < 3; i++) {
+      await tester.pump(RungicTokens.slide);                            // the fade, then the overlay out
+    }
+    expect(find.text('主屏幕'), findsNothing);
+  });
+
+  // covers: desktop.rungic-link-android-client/E1
+  testWidgets('a tooltip a mouse shows stays while it is over the button and goes when it leaves', (tester) async {
+    // 2026-12-24: the 1.5 s is for a finger only; a hover keeps the desktop's behaviour.
+    tester.view.physicalSize = const Size(720, 914);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final device = LinkAndroidDevice(
+      surface: _Surface(),
+      request: (op, params) async => const {},
+      events: const Stream.empty(),
+      open: (alpn, header) => throw UnimplementedError(),
+    );
+    var closed = 0;
+    var rotated = 0;
+    await tester.pumpWidget(CharcoalApp(
+      home: CharcoalScaffold(
+        body: Column(
+          children: [
+            RIconButton(icon: 'close', label: '关闭', onPressed: () => closed++),
+            const Spacer(),
+            AndroidToolbar(device: device, onRotate: () => rotated++, onFiles: () {}, filesOpen: false,
+                           axis: Axis.horizontal, shortcuts: false, onKeyboard: () {}),
+          ],
+        ),
+      ),
+    ));
+    final close = tester.getCenter(find.bySemanticsLabel('关闭'));
+    final rotate = tester.getCenter(find.bySemanticsLabel('旋转'));       // before its tooltip, which says 旋转 too
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: close);
+    addTearDown(mouse.removePointer);
+    await tester.pump();
+    await mouse.moveTo(rotate);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));                       // Charcoal's wait
+    await tester.pump();
+    expect(find.text('旋转'), findsOneWidget);
+    await tester.pump(RungicTokens.tooltipShown * 3);
+    expect(find.text('旋转'), findsOneWidget, reason: 'still over the button');
+    await mouse.down(rotate);
+    await mouse.up();
+    await tester.pump();
+    expect(rotated, 1);
+    await tester.pump(RungicTokens.tooltipShown * 2);
+    expect(find.text('旋转'), findsOneWidget, reason: 'a click is not a finger');
+    await mouse.moveTo(close);
+    for (var i = 0; i < 3; i++) {
+      await tester.pump(RungicTokens.slide);
+    }
+    expect(find.text('旋转'), findsNothing);
+    await mouse.down(close);
+    await mouse.up();
+    expect(closed, 1);
   });
 
   // covers: desktop.rungic-link-android/E6

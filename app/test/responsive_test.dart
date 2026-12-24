@@ -4,7 +4,6 @@
 // compact list → conversation → back, that resizing keeps what is open, and that what only a
 // native half has (the menu-bar panel) is decided by LinkCapabilities.
 
-import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -228,22 +227,22 @@ void main() {
       (LinkCapabilities.macos, false),
       (LinkCapabilities.ios, false),
     ]) {
-      final services = await _show(tester, _compact, section: Section.desktop, capabilities: capabilities);
+      await _show(tester, _compact, section: Section.desktop, capabilities: capabilities);
       final opaque = ground();
       expect(opaque.a, 1.0);
-      unawaited(Navigator.of(tester.element(find.byType(LinkShell))).push(
-        PageRouteBuilder<void>(pageBuilder: (_, _, _) => DesktopPage(services: services)),
-      ));
+      await tester.tap(find.text('手机的桌面'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(ground().a, through ? 0.0 : 1.0, reason: capabilities.platform);
-      // The page paints its own ground, under its header and around the picture.
-      final page = find.descendant(of: find.byType(DesktopPage), matching: find.byType(ColoredBox)).first;
+      // The window paints its own ground, under the tabs and around the picture.
+      final page = find.ancestor(of: find.byType(DesktopSection), matching: find.byType(ColoredBox)).first;
       expect(tester.widget<ColoredBox>(page).color, opaque);
-      Navigator.of(tester.element(find.byType(DesktopPage))).pop();
+      // Closing the tab disconnects it: the ground is back.
+      await tester.tap(find.descendant(of: find.byType(RDesktopTab), matching: find.byType(RPressable)).last);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pump();
+      expect(find.byType(DesktopPage), findsNothing);
       expect(RungicFrame.seeThrough.value, 0);
       expect(ground(), opaque, reason: capabilities.platform);
       await _close(tester);

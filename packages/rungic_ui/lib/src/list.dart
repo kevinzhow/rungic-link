@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 
 import 'rungic_theme.dart';
 import 'icon.dart';
+import 'phone.dart';
 import 'pressable.dart';
 
 /// Rows on one rounded fill with hairlines between them (ListGroup.qml). The first and last
@@ -238,6 +239,8 @@ class RChoiceRow extends StatelessWidget {
     this.value,
     this.enabled = true,
     this.forced,
+    this.dot,
+    this.dotOnline = true,
     super.key,
   });
 
@@ -249,6 +252,10 @@ class RChoiceRow extends StatelessWidget {
   final bool enabled;
   final RVisual? forced;
 
+  /// Link: a phone's colour after the radio mark (RChoice.dot).
+  final Color? dot;
+  final bool dotOnline;
+
   @override
   Widget build(BuildContext context) => RListRow(
     title: title,
@@ -259,7 +266,13 @@ class RChoiceRow extends StatelessWidget {
     forced: forced,
     checked: checked,
     mutuallyExclusive: true,
-    leading: RRadioMark(on: checked, enabled: enabled),
+    leading: dot == null
+        ? RRadioMark(on: checked, enabled: enabled)
+        : Row(mainAxisSize: MainAxisSize.min, children: [
+            RRadioMark(on: checked, enabled: enabled),
+            const SizedBox(width: RungicTokens.spaceM),
+            RPhoneDot(color: dot!, online: dotOnline, size: RPhoneDot.large),
+          ]),
   );
 }
 

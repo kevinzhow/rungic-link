@@ -53,6 +53,19 @@ class ChunkerTest {
     }
 }
 
+class PlayStartTest {
+    // The player must start before Dart's PlayoutBound stops handing it sound: with a start level
+    // above what the bound lets wait, the call is silent however much sound arrives.
+    @Test fun startsBeforeTheBoundCuts() {
+        assertTrue(PlayStart.THRESHOLD_FRAMES < PlayStart.BOUND_LIMIT_FRAMES)
+        assertTrue(PlayStart.LEGACY_BUFFER_FRAMES < PlayStart.BOUND_LIMIT_FRAMES)
+    }
+
+    @Test fun startsOnOneBurstOfThePhonesSound() = assertEquals(2400, PlayStart.THRESHOLD_FRAMES)
+
+    @Test fun boundLimitIsDartsThreeHundredMilliseconds() = assertEquals(300 * 48 / 2, PlayStart.BOUND_LIMIT_FRAMES)
+}
+
 class PresenceTextTest {
     @Test fun batteryGoesBesideTheName() {
         assertEquals("Rungic Link · 85%", PresenceText.title("85%"))

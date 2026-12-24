@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:charcoal_ui/charcoal_ui.dart' show CharcoalTooltip;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:rungic_ui/rungic_ui.dart';
@@ -190,23 +191,60 @@ class _HoldButtonState extends State<_HoldButton> {
   /// The press came from a pointer (its down and up were sent), not from accessibility.
   bool _byPointer = false;
 
-  void _up() {
+  /// The tooltip is up: while a mouse is over the button (CharcoalTooltip's hover, after its wait,
+  /// asks for it), or from a finger's press until [RungicTokens.tooltipShown] after it lifts. The
+  /// input decides, not the platform.
+  bool _tip = false;
+  Timer? _tipGoes;
+
+  static bool _touch(PointerEvent event) => switch (event.kind) {
+    PointerDeviceKind.touch || PointerDeviceKind.stylus || PointerDeviceKind.invertedStylus => true,
+    _ => false,
+  };
+
+  void _showTip(bool shown) {
+    _tipGoes?.cancel();
+    if (mounted && shown != _tip) setState(() => _tip = shown);
+  }
+
+  void _up(PointerEvent event) {
+    if (_touch(event)) {
+      _tipGoes?.cancel();
+      _tipGoes = Timer(RungicTokens.tooltipShown, () => _showTip(false));
+    }
     if (!_holding) return;
     _holding = false;
     widget.onUp?.call();
   }
 
   @override
+  void dispose() {
+    _tipGoes?.cancel();
+    super.dispose();
+  }
+
+  /// The label in a tooltip ([_tip]). It never takes the next tap: CharcoalTooltip's tap-outside
+  /// dismissal is a layer over the whole window that wins that tap, so the next button (a tab's ×,
+  /// 旋转 again) did nothing. A new label (键盘 → 收起键盘) is a new tooltip: CharcoalTooltip rebuilds
+  /// its shown overlay in the middle of a build when its message changes (tooltip.dart
+  /// didUpdateWidget), which Flutter's debug build stops with the red screen.
+  @override
   Widget build(BuildContext context) => CharcoalTooltip(
+    key: ValueKey(widget.label),
     message: widget.label,
+    visible: _tip,
+    onVisibilityChanged: _showTip,
+    showOnTap: false,
+    dismissOnTapOutside: false,
     child: Listener(
-      onPointerDown: (_) {
+      onPointerDown: (event) {
+        if (_touch(event)) _showTip(true);
         if (widget.onDown == null) return;
         _holding = _byPointer = true;
         widget.onDown!();
       },
-      onPointerUp: (_) => _up(),
-      onPointerCancel: (_) => _up(),
+      onPointerUp: _up,
+      onPointerCancel: _up,
       child: RIconButton(
         icon: widget.icon,
         label: widget.label,

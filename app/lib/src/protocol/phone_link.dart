@@ -223,8 +223,11 @@ class PhoneLink extends ChangeNotifier {
           hello.completeError(LinkError('invalid', 'expected hello, got ${event.name}'));
         }
       });
+      // §3: a phone that does not trust this computer's certificate (it removed the pairing) ends
+      // the connection in the handshake; TLS 1.3 lets the computer through its own side first, so
+      // here it is the right phone closing before a word. Said as the gateway's not_paired.
       unawaited(control.done.then((error) {
-        if (!hello.isCompleted) hello.completeError(error ?? const LinkError('closed', 'closed before hello'));
+        if (!hello.isCompleted) hello.completeError(error ?? const LinkError('not_paired', 'closed before hello'));
       }));
       final greeting = await hello.future.timeout(timings.connect);
       if (!identical(_phone, phone)) {

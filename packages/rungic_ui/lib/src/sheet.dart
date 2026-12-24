@@ -15,13 +15,18 @@ import 'rungic_theme.dart';
 import 'icon.dart';
 import 'list.dart';
 
-/// One choice: [value], its [title] and an optional [subtitle].
+/// One choice: [value], its [title] and an optional [subtitle]. Link: [dot], a phone's colour
+/// before the title (the choice names that phone; RPhoneDot, a ring while [online] is false), and
+/// [enabled] (a phone that is offline cannot be chosen).
 class RChoice<T> {
-  const RChoice(this.value, this.title, {this.subtitle});
+  const RChoice(this.value, this.title, {this.subtitle, this.dot, this.online = true, this.enabled = true});
 
   final T value;
   final String title;
   final String? subtitle;
+  final Color? dot;
+  final bool online;
+  final bool enabled;
 }
 
 /// A row under the choices that does something rather than choose: [title] with [icon] and a
@@ -151,7 +156,10 @@ class _RChoiceSheetState<T> extends State<RChoiceSheet<T>> {
                           title: choice.title,
                           subtitle: choice.subtitle,
                           checked: choice.value == _shown,
-                          onTap: () => _pick(choice.value),
+                          enabled: choice.enabled,
+                          dot: choice.dot,
+                          dotOnline: choice.online,
+                          onTap: choice.enabled ? () => _pick(choice.value) : null,
                         ),
                     ]),
                   ),

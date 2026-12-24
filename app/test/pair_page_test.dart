@@ -26,11 +26,12 @@ void main() {
   });
 
   // covers: desktop.rungic-link-mac/E1
-  testWidgets('the pair page tells the person to open the pairing page on the phone', (tester) async {
+  testWidgets('the pair page says a phone in 网关模式 pops up the digits, others open their pairing page', (tester) async {
     final services = fakeServices(status: LinkStatus.unpaired);
     await tester.pumpWidget(RungicLinkApp(services: services, home: PairPage(services: services)));
     await tester.pump();
-    expect(find.textContaining('先在手机上打开配对页面'), findsOneWidget);
+    expect(find.text('在这里选这台手机，两边会显示同一串数字。用网关模式的手机会自己弹出来；其他手机先在手机上打开配对页面。'),
+        findsOneWidget);
     expect(find.textContaining('连接电脑'), findsNothing);
   });
 }

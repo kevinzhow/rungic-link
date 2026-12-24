@@ -17,9 +17,8 @@ import 'shell.dart';
 
 export '../app/phones.dart' show phoneName;
 
-/// What every page uses. [link], [sms] and [calls] are the phone on view's ([Phones.active]); the
-/// shell rebuilds the pages when another phone is shown. Tests and renders give one phone's
-/// [link], [sms] and [calls] instead of [phones].
+/// What every page uses. [phones]: every paired phone; the pages show them together (there is no
+/// phone on view). Tests and renders give one phone's link, SMS and call centres instead.
 class Services {
   Services({
     required this.identity,
@@ -37,12 +36,8 @@ class Services {
   final NativeBridge native;
   final LanDiscovery discovery;
 
-  /// Every paired phone, and which one is on view.
+  /// Every paired phone.
   final Phones phones;
-
-  PhoneLink get link => phones.active.link;
-  SmsCenter get sms => phones.active.sms;
-  CallCenter get calls => phones.active.calls;
 
   /// What the native half offers (menu bar, file drop, …); never the layout.
   final LinkCapabilities capabilities;

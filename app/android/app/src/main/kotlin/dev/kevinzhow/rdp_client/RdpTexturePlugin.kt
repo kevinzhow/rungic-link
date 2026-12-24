@@ -1,5 +1,6 @@
 // Ported from Myoland/RemoteSurface, android/app/src/main/kotlin/dev/kevinzhow/rdp_client/RdpTexturePlugin.kt
-// at commit ef31d89bb0802c76e6580324ec17fc170198924b, unchanged below this header. Package and class
+// at commit 0298a85a7689a37271e5e91bb40dc9560853c8a8 (branch alice/rs-per-session-surface: one picture
+// slot per session), unchanged below this header. Package and class
 // names must stay as they are: librdpbridge.so binds its JNI exports to them
 // (Java_dev_kevinzhow_rdp_1client_...). Rungic Link registers it once on its cached engine
 // (com.rungic.link.LinkApplication) instead of per activity; see that file.
@@ -53,14 +54,18 @@ class RdpTexturePlugin(
         fun destroyVideoView(view: SurfaceView)
     }
 
-    private var entry: TextureRegistry.SurfaceTextureEntry? = null
-    private var surface: Surface? = null
-    private var directView: SurfaceView? = null
-    private var directSession: Long = 0
-    private var directReady = false
-    private var wakeSession: Long = 0
-    private var wakeToken: Long = 0
-    private var directCallback: SurfaceHolder.Callback? = null
+    // One picture per session (an external texture or a direct view) with
+    // its session wake, so several desktops stay live at once. Create and
+    // dispose act on their own session's slot only.
+    private class Slot(val session: Long, val wakeToken: Long) {
+        var entry: TextureRegistry.SurfaceTextureEntry? = null
+        var surface: Surface? = null
+        var view: SurfaceView? = null
+        var ready = false
+        var callback: SurfaceHolder.Callback? = null
+        var detached: View.OnAttachStateChangeListener? = null
+    }
+    private val slots = HashMap<Long, Slot>()
     @Volatile private var closed = false
     // Shared-compositor sessions being watched, with whether a "graphicsReady"
     // is in flight. One notification at a time: Dart drains, reports idle, and
@@ -76,7 +81,7 @@ class RdpTexturePlugin(
     private external fun nativeCreate(): Long
     private external fun nativeDestroy(owner: Long)
     private external fun nativeAttachSurface(owner: Long, session: Long, surface: Surface): Boolean
-    private external fun nativeDetachSurface(owner: Long)
+    private external fun nativeDetachSurface(owner: Long, session: Long)
     private external fun nativeSetSmooth(owner: Long, session: Long, smooth: Boolean)
     private external fun nativeSetVideoProbe(owner: Long, session: Long, enabled: Boolean)
     private external fun nativeSetVideoCrop(owner: Long, session: Long, originX: Float, originY: Float, width: Float, height: Float)
@@ -112,66 +117,74 @@ class RdpTexturePlugin(
                     current.pending = true
                     textureChannel.invokeMethod("graphicsReady", session)
                 }
-            } else if (wakeSession == session && wakeToken == watch) {
+            } else if (slots[session]?.wakeToken == watch) {
                 wakeChannel.invokeMethod("wake", session)
             }
         }
     }
 
-    private fun watchWake(session: Long): Boolean {
-        if (closed || wakeSession != 0L || session == 0L) return false
+    /** A fresh slot for [session], replacing only that session's old one. */
+    private fun openSlot(session: Long): Slot? {
+        if (closed || session == 0L) return null
+        slots[session]?.let { release(it) }
         val token = nativeWatchWake(nativeOwner, session, KIND_SESSION)
-        if (token == 0L) return false
-        wakeSession = session; wakeToken = token
-        return true
+        if (token == 0L) return null
+        return Slot(session, token).also { slots[session] = it }
     }
 
-    private fun stopWake() {
-        if (wakeSession == 0L) return
-        val session = wakeSession; val token = wakeToken
-        wakeSession = 0; wakeToken = 0
-        nativeStopWake(nativeOwner, session, token)
-    }
+    private fun current(slot: Slot, view: SurfaceView) = slots[slot.session] === slot && slot.view === view
 
-    private fun attachDirectView(view: SurfaceView) {
-        directView = view
+    private fun attachDirectView(slot: Slot, view: SurfaceView) {
+        slot.view = view
+        val directSession = slot.session
         val callback = object : SurfaceHolder.Callback {
                 override fun surfaceCreated(holder: SurfaceHolder) {
-                    if (closed || directView !== view) return
-                    directReady = true
+                    if (closed || !current(slot, view)) return
+                    slot.ready = true
                     // A fresh surface after a return to the app: have the
                     // window lay the view out again so its region is current.
                     view.requestLayout(); (view.parent as? View)?.requestLayout()
                     // The session may have asked before the surface existed.
                     val frame = holder.surfaceFrame
-                    val ok = if (directSession != 0L) nativeAttachSurface(nativeOwner, directSession, holder.surface) else null
+                    val ok = nativeAttachSurface(nativeOwner, directSession, holder.surface)
                     Diagnostics.i(TAG, "surfaceCreated session=$directSession frame=${frame.width()}x${frame.height()} view=${view.width}x${view.height} attached=$ok")
                 }
 
                 override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-                    if (closed || directView !== view) return
+                    if (closed || !current(slot, view)) return
                     // The surface's buffers were remade at a new size (the
                     // fixed size posted after layout, or a fold). The native
                     // presenter's layer came from the old surface; give it
                     // this one, or it presents into buffers nobody shows.
-                    val ok = if (directSession != 0L) {
-                        nativeDetachSurface(nativeOwner)
-                        nativeAttachSurface(nativeOwner, directSession, holder.surface)
-                    } else null
+                    nativeDetachSurface(nativeOwner, directSession)
+                    val ok = nativeAttachSurface(nativeOwner, directSession, holder.surface)
                     Diagnostics.i(TAG, "surfaceChanged session=$directSession size=${width}x${height} format=$format view=${view.width}x${view.height} reattached=$ok")
                     flutterViewOf(view)?.let { applyEdgeGestureExclusion(it) }
                 }
 
                 override fun surfaceDestroyed(holder: SurfaceHolder) {
-                    if (directView !== view) return
+                    if (!current(slot, view)) return
                     Diagnostics.i(TAG, "surfaceDestroyed session=$directSession")
                     // Native must stop rendering before the buffers go away.
-                    if (directSession != 0L) nativeDetachSurface(nativeOwner)
-                    directReady = false
+                    nativeDetachSurface(nativeOwner, directSession)
+                    slot.ready = false
                 }
             }
-        directCallback = callback
+        slot.callback = callback
         view.holder.addCallback(callback)
+        // The view goes with its Activity. The session outlives it on the
+        // cached engine, so tell Dart its picture is gone and it asks again.
+        val detached = object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {}
+            override fun onViewDetachedFromWindow(v: View) {
+                if (closed || !current(slot, view)) return
+                Diagnostics.i(TAG, "pictureLost session=$directSession")
+                release(slot)
+                wakeChannel.invokeMethod("pictureLost", directSession)
+            }
+        }
+        slot.detached = detached
+        view.addOnAttachStateChangeListener(detached)
         flutterViewOf(view)?.let { applyEdgeGestureExclusion(it) }
     }
 
@@ -220,15 +233,15 @@ class RdpTexturePlugin(
             }
             "createTexture" -> {
                 val session = (call.arguments as Number).toLong()
-                release()
-                if (!watchWake(session)) { result.error("bridge_unavailable", "Session bridge unavailable", null); return }
+                val slot = openSlot(session)
+                if (slot == null) { result.error("bridge_unavailable", "Session bridge unavailable", null); return }
                 val e = textures.createSurfaceTexture()
                 // Geometry is set natively once the first frame reports its size.
                 val s = Surface(e.surfaceTexture())
-                entry = e
-                surface = s
+                slot.entry = e
+                slot.surface = s
                 if (!nativeAttachSurface(nativeOwner, session, s)) {
-                    release(); result.error("surface_unavailable", "Native surface unavailable", null); return
+                    release(slot); result.error("surface_unavailable", "Native surface unavailable", null); return
                 }
                 result.success(e.id())
             }
@@ -237,20 +250,21 @@ class RdpTexturePlugin(
                     result.success(false)
                 } else {
                     val session = (call.arguments as Number).toLong()
-                    release()
-                    if (!watchWake(session)) { result.success(false); return }
-                    directSession = session
-                    val view = host.createVideoView()
-                    attachDirectView(view)
-                    if (directReady && !nativeAttachSurface(nativeOwner, session, view.holder.surface)) {
-                        release(); result.success(false); return
+                    val slot = openSlot(session)
+                    if (slot == null) { result.success(false); return }
+                    // No Activity (Link left with back): answer false and Dart takes a texture.
+                    val view = runCatching { host.createVideoView() }.getOrNull()
+                    if (view == null) { release(slot); result.success(false); return }
+                    attachDirectView(slot, view)
+                    if (slot.ready && !nativeAttachSurface(nativeOwner, session, view.holder.surface)) {
+                        release(slot); result.success(false); return
                     }
                     result.success(true)
                 }
             }
             "setDirectRect" -> {
-                val view = directView
                 val args = call.arguments as? Map<*, *>
+                val view = (args?.get("session") as? Number)?.toLong()?.let { slots[it]?.view }
                 if (view != null && args != null) {
                     val ratio = (args["pixelRatio"] as? Number)?.toFloat()?.takeIf { it > 0f }
                         ?: view.resources.displayMetrics.density
@@ -284,7 +298,7 @@ class RdpTexturePlugin(
                     }
                     parent?.requestLayout()
                     view.post {
-                        if (directView !== view) return@post
+                        if (slots[session]?.view !== view) return@post
                         val laidW = view.width.coerceAtLeast(1)
                         val laidH = view.height.coerceAtLeast(1)
                         if (logicalW >= 1f && logicalH >= 1f) {
@@ -311,8 +325,14 @@ class RdpTexturePlugin(
                 if (session != 0L) nativeSetSmooth(nativeOwner, session, args?.get("mode") == "smooth")
                 result.success(null)
             }
-            "disposeDirect", "disposeTexture" -> {
-                release()
+            // disposeDirect names the session, disposeTexture the texture id.
+            "disposeDirect" -> {
+                slots[(call.arguments as Number).toLong()]?.let { release(it) }
+                result.success(null)
+            }
+            "disposeTexture" -> {
+                val id = (call.arguments as Number).toLong()
+                slots.values.firstOrNull { it.entry?.id() == id }?.let { release(it) }
                 result.success(null)
             }
             // Shared Flutter GPU compositor. Application windows always use it;
@@ -400,21 +420,23 @@ class RdpTexturePlugin(
         )
     }
 
-    private fun release() {
-        nativeDetachSurface(nativeOwner)
-        stopWake()
-        directSession = 0
-        directReady = false
-        surface?.release()
-        surface = null
-        entry?.release()
-        entry = null
-        directView?.let { view ->
-            directCallback?.let { view.holder.removeCallback(it) }
+    private fun release(slot: Slot) {
+        if (slots[slot.session] === slot) slots.remove(slot.session)
+        nativeDetachSurface(nativeOwner, slot.session)
+        nativeStopWake(nativeOwner, slot.session, slot.wakeToken)
+        slot.ready = false
+        slot.surface?.release()
+        slot.surface = null
+        slot.entry?.release()
+        slot.entry = null
+        slot.view?.let { view ->
+            slot.callback?.let { view.holder.removeCallback(it) }
+            slot.detached?.let { view.removeOnAttachStateChangeListener(it) }
             host.destroyVideoView(view)
         }
-        directCallback = null
-        directView = null
+        slot.callback = null
+        slot.detached = null
+        slot.view = null
     }
 
     fun excludeEdgeGesturesFrom(root: View) {
@@ -428,7 +450,7 @@ class RdpTexturePlugin(
         // Stops producers before Java readers; old native frames retain this
         // plugin solely to deliver their final Image release.
         nativeDestroy(nativeOwner)
-        release()
+        slots.values.toList().forEach { release(it) }
         graphicsWatches.clear()
         videos.close()
     }

@@ -96,6 +96,24 @@ class CallAudio(context: Context, private val telecomRoutes: () -> Boolean = { f
         return opened
     }
 
+    /** The audio the last [start] began, for [addMicrophone]. */
+    val session: Int get() = generation
+
+    /**
+     * The microphone in place of the silence, for audio [start]ed without it while the permission
+     * was asked; nothing once that [session] stopped or another started. Returns whether the
+     * microphone is open; when it is not, the silence goes on.
+     */
+    fun addMicrophone(session: Int): Boolean {
+        if (session != generation) return false
+        if (usesMicrophone) return true
+        silence?.shutdownNow()
+        silence = null
+        val opened = openRecord(session)
+        if (!opened) startSilence(session)
+        return opened
+    }
+
     private fun openTrack(): AudioTrack? = try {
         val minimum = AudioTrack.getMinBufferSize(Chunker.SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val created = AudioTrack.Builder()
@@ -113,13 +131,30 @@ class CallAudio(context: Context, private val telecomRoutes: () -> Boolean = { f
             // queue far below that (docs/123 通话延迟), so a non-blocking write never overflows.
             .setBufferSizeInBytes(maxOf(minimum, PLAY_BUFFER_BYTES))
             .build()
-        if (created.state == AudioTrack.STATE_INITIALIZED) created else { created.release(); null }
+        if (created.state == AudioTrack.STATE_INITIALIZED) created.also(::startEarly) else { created.release(); null }
     } catch (e: Exception) {
         Log.w(TAG, "AudioTrack: $e")
         null
     }
 
-    // RECORD_AUDIO is checked by the caller (LinkNative's audioStart) before microphone is true.
+    /** The track starts to sound long before its second of buffer is full (PlayStart: otherwise
+     * it never does, the playout bound keeping the queue at a few hundred ms). */
+    private fun startEarly(output: AudioTrack) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                output.setStartThresholdInFrames(PlayStart.THRESHOLD_FRAMES)
+            } else {
+                output.setBufferSizeInFrames(PlayStart.LEGACY_BUFFER_FRAMES)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "AudioTrack start threshold: $e")
+        }
+    }
+
+    private fun startThreshold(output: AudioTrack): Int =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) output.startThresholdInFrames else output.bufferSizeInFrames
+
+    // RECORD_AUDIO is checked by the caller (LinkNative's audioStart) before it asks for the microphone.
     @SuppressLint("MissingPermission")
     private fun openRecord(gen: Int): Boolean {
         val minimum = AudioRecord.getMinBufferSize(Chunker.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
@@ -297,6 +332,7 @@ class CallAudio(context: Context, private val telecomRoutes: () -> Boolean = { f
         "playQueuedBytes" to queuedBytes(),
         "playOverflowBytes" to overflowBytes,
         "playUnderruns" to (track?.underrunCount ?: 0),
+        "playStartFrames" to (track?.let(::startThreshold) ?: 0),
         "audioMode" to audioManager.mode,
     )
 
@@ -316,7 +352,7 @@ class CallAudio(context: Context, private val telecomRoutes: () -> Boolean = { f
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             rows += listOf("通话输出设备", audioManager.communicationDevice?.let(::describe) ?: "未指定")
         }
-        track?.let { rows += listOf("播放", "${it.routedDevice?.let(::describe) ?: "未知设备"}，缓冲 ${it.bufferSizeInFrames} 帧") }
+        track?.let { rows += listOf("播放", "${it.routedDevice?.let(::describe) ?: "未知设备"}，缓冲 ${it.bufferSizeInFrames} 帧，攒够 ${startThreshold(it)} 帧开始") }
         record?.let { rows += listOf("采集缓冲", "${it.bufferSizeInFrames} 帧") }
         failure?.let { rows += listOf("麦克风问题", it) }
         if (pinInput != null && pinInput != "none") rows += listOf("指定输入的结果", "Android 上不适用（输入由通话路由决定）")

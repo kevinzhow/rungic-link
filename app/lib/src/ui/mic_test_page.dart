@@ -139,10 +139,10 @@ class _MicTestPageState extends State<MicTestPage> {
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(listenable: widget.services.calls, builder: (context, _) => _page());
+  Widget build(BuildContext context) => ListenableBuilder(listenable: widget.services.phones.activity, builder: (context, _) => _page());
 
   Widget _page() {
-    final inCall = widget.services.calls.audio != null;
+    final inCall = widget.services.phones.sessions.any((s) => s.calls.audio != null);
     final info = _info;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

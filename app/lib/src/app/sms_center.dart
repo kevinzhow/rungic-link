@@ -8,14 +8,28 @@ import '../protocol/phone_link.dart';
 import '../protocol/wire.dart';
 import 'sms_text.dart';
 
+/// What a notification's button that names no phone (posted by a version that knew one phone)
+/// does on one phone (app/phones.dart Phones.unmarked).
+enum Unmarked {
+  /// This phone posted it: it acts.
+  take,
+
+  /// No phone paired here is known to have posted it: this one (the first) says so and sends
+  /// nothing.
+  refuse,
+
+  /// Another phone answers it.
+  ignore,
+}
+
 /// SMS on this computer (docs/123 §5.2): the conversations, one conversation's messages (marked read
 /// on the phone when opened), who each conversation is with, sending, and a notification for each new
 /// message (with 回复 in it).
 class SmsCenter extends ChangeNotifier {
   /// [label]: the phone's name for its notifications while several phones are paired.
-  /// [takesUnmarked]: whether a notification's button that names no phone is this phone's (one
-  /// posted before there were several phones; app/phones.dart: the phone paired first).
-  SmsCenter(this.link, this.native, {this.label, this.takesUnmarked}) {
+  /// [unmarked]: what this phone does with a notification's button that names no phone (one
+  /// posted by a version that knew one phone; app/phones.dart). Without it this phone takes them.
+  SmsCenter(this.link, this.native, {this.label, this.unmarked}) {
     _events = link.events.listen(_event);
     _actions = native.notificationActions.listen(_action);
     link.addListener(_linkChanged);
@@ -24,7 +38,7 @@ class SmsCenter extends ChangeNotifier {
   final PhoneLink link;
   final NativeBridge native;
   final String? Function()? label;
-  final bool Function()? takesUnmarked;
+  final Unmarked Function()? unmarked;
   late final StreamSubscription<Event> _events;
   late final StreamSubscription<NotificationAction> _actions;
   LinkStatus? _seen;
@@ -201,16 +215,25 @@ class SmsCenter extends ChangeNotifier {
     return address;
   }
 
-  /// A notification's button is this phone's: it names this phone, or names none and this phone
-  /// takes those.
-  bool _mine(NotificationAction action) => switch (action.info['phone']) {
-    null => takesUnmarked?.call() ?? true,
-    final phone => phone == link.phone?.id,
+  /// What this phone does with a notification's button: it names this phone (take), another
+  /// (ignore), or none ([unmarked]).
+  Unmarked _whose(NotificationAction action) => switch (action.info['phone']) {
+    null => unmarked?.call() ?? Unmarked.take,
+    final phone => phone == link.phone?.id ? Unmarked.take : Unmarked.ignore,
   };
 
   Future<void> _action(NotificationAction action) async {
-    if (!_mine(action)) return;
+    final whose = _whose(action);
+    if (whose == Unmarked.ignore) return;
     final address = action.info['address'];
+    if (whose == Unmarked.refuse) {
+      // Which phone it came to is not known: nothing is sent from a phone that may not be it.
+      if (action.action == 'reply' && address != null && (action.text ?? '').trim().isNotEmpty) {
+        await native.notify(id: 'sms-failed-${DateTime.now().millisecondsSinceEpoch}', kind: '',
+                            title: '短信没有发出', body: '这条通知来自旧版本，看不出是哪台手机收到的。请在 Rungic Link 里打开会话回复。');
+      }
+      return;
+    }
     if (action.action == 'open' && address != null) {
       opening = address;
       notifyListeners();

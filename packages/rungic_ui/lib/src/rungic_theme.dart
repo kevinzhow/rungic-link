@@ -35,6 +35,11 @@ class RungicColors {
     required this.attentionFill,
     required this.attentionLine,
     required this.scrim,
+    required this.phoneIndigo,
+    required this.phoneMagenta,
+    required this.phoneViolet,
+    required this.phoneCerulean,
+    required this.phoneSlate,
   });
 
   /// Pages, sheets.
@@ -75,6 +80,23 @@ class RungicColors {
   final Color attentionLine;
   final Color scrim;
 
+  /// A paired phone's colour: a mark beside its name, never alone and never text; none is green,
+  /// red or amber. 3:1 or better on background, side, fill and fill2.
+  final Color phoneIndigo;
+  final Color phoneMagenta;
+  final Color phoneViolet;
+  final Color phoneCerulean;
+  final Color phoneSlate;
+
+  /// A phone's colour by the name phones.json keeps (app/phones.dart phoneColors).
+  Color phone(String name) => switch (name) {
+    'magenta' => phoneMagenta,
+    'violet' => phoneViolet,
+    'cerulean' => phoneCerulean,
+    'slate' => phoneSlate,
+    _ => phoneIndigo,
+  };
+
   /// Link: the fill under the pointer on a control resting on [ground] whose pressed fill is
   /// [pressed]: halfway between, so hover, pressed and current stay apart.
   Color hover(Color ground, Color pressed) => Color.lerp(ground, pressed, RungicTokens.hoverMix)!;
@@ -110,6 +132,11 @@ const rungicLight = RungicColors(
   attentionFill: Color(0x14995C00),    // Qt.rgba(0.60, 0.36, 0, 0.08)
   attentionLine: Color(0x59995C00),    // Qt.rgba(0.60, 0.36, 0, 0.35)
   scrim: Color(0x52000000),            // Qt.rgba(0, 0, 0, 0.32)
+  phoneIndigo: Color(0xFF4A55C4),
+  phoneMagenta: Color(0xFFA63A86),
+  phoneViolet: Color(0xFF7A45C2),
+  phoneCerulean: Color(0xFF15799E),
+  phoneSlate: Color(0xFF5A6A86),
 );
 
 /// Theme.qml's dark look.
@@ -132,6 +159,11 @@ const rungicDark = RungicColors(
   attentionFill: Color(0x1AF0B84A),    // Qt.rgba(0.94, 0.72, 0.29, 0.10)
   attentionLine: Color(0x59F0B84A),    // Qt.rgba(0.94, 0.72, 0.29, 0.35)
   scrim: Color(0x8C000000),            // Qt.rgba(0, 0, 0, 0.55)
+  phoneIndigo: Color(0xFF8F98F2),
+  phoneMagenta: Color(0xFFE282C6),
+  phoneViolet: Color(0xFFB896F2),
+  phoneCerulean: Color(0xFF52BDE3),
+  phoneSlate: Color(0xFF9FADC6),
 );
 
 /// Clear: no fill (or line) of its own, in the colour [of] at alpha 0. A fill fades to and from this,
@@ -262,6 +294,10 @@ class RungicTokens {
   /// Link: the medium window's section rail (an icon over its name).
   static const railWidth = 80.0;
 
+  /// Link: the widest a phone's name gets in its mark (RPhoneMark) before it is elided, so a
+  /// long name never pushes a row's text out.
+  static const markMaxWidth = 120.0;
+
   /// Link: the compact window's section bar (an icon over its name), above the system's gesture area.
   static const tabBar = 56.0;
 
@@ -313,6 +349,10 @@ class RungicTokens {
 
   /// Link: how far strongDim goes from strongInk towards strong.
   static const strongDimMix = 0.3;
+
+  /// Link: how long a toolbar button's tooltip stays after the finger that showed it lifts (Material's
+  /// on touch); a mouse's stays while it is over the button.
+  static const tooltipShown = Duration(milliseconds: 1500);
 
   // ---- Motion (ms) ----
   static const quick = Duration(milliseconds: 100);

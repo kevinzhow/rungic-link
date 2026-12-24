@@ -43,6 +43,27 @@ class Chunker(private val size: Int = CHUNK_BYTES) {
 }
 
 /**
+ * When CallAudio's player starts to sound. A streaming AudioTrack plays only once its start
+ * threshold has been written, and a new track's threshold is its whole buffer
+ * (AudioTrack.getStartThresholdInFrames), here a second. Dart's PlayoutBound
+ * (lib/src/protocol/streams.dart) never lets more than [BOUND_LIMIT_FRAMES] wait and drops the
+ * phone's sound while more waits, so with the default threshold the track never started: the
+ * call's sound arrived and nothing played (Play 0.1.0 (3), 2026-12-23).
+ */
+object PlayStart {
+    /** Android 12+: start after 100 ms, one burst of the phone's capture (CallDaemon hands it
+     * over 100 ms at a time). */
+    const val THRESHOLD_FRAMES = Chunker.SAMPLE_RATE / 10
+
+    /** Before Android 12 the threshold cannot be set, but it is never more than the buffer's
+     * size: the size is cut to 250 ms instead (more than PlayoutBound's 120 ms target). */
+    const val LEGACY_BUFFER_FRAMES = Chunker.SAMPLE_RATE / 4
+
+    /** PlayoutBound's limitBytes (300 ms of 24 kHz s16le) in frames. */
+    const val BOUND_LIMIT_FRAMES = 300 * Chunker.SAMPLE_RATE / 1000
+}
+
+/**
  * The always-visible presence (macOS: the menu-bar item with the battery beside the icon and the
  * phone's state on hover). On Android it is the foreground service's ongoing notification.
  */

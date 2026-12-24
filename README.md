@@ -11,6 +11,12 @@ From the paired device you get:
 - the phone's Linux desktop, on a phone with the Rungic image;
 - pushes to the iPhone and Android apps while they are away.
 
+One device can pair with several phones and use them together:
+
+- one list of every phone's texts, and one of every phone's calls;
+- every phone's screens, several open at once in tabs;
+- each phone marked with its own colour and name.
+
 It works on the local network, or at an address you type (for example over a VPN such as
 [Tailscale](https://tailscale.com)).
 
@@ -54,7 +60,7 @@ The gateway side of gateway mode is in this repository:
   `gateway/tests/test_rungic_link.py` and `app/test/gateway_mode_test.dart`.
 - What the gateway tells the apps about the phone in gateway mode: [docs/123 §10](docs/123-rungic-link.md).
 
-The helper app, and the design of its link to the gateway, are in Rungic.
+The helper app, and the design of its link to the gateway ([Rungic docs/129](https://github.com/kevinzhow/Rungic/blob/main/docs/129-gateway-mode.md)), are in Rungic.
 
 What each kind of phone can do ("not tried" means there is no record of a test through the
 gateway yet):
@@ -124,3 +130,10 @@ the platform transport, the call sound client `cellular_audio`, `rungic-android-
 they have no remote desktop and no Android's screen, and so none of what is on Android's screen page: its
 clipboard sync, the files panel and dropping files. macOS and iOS builds need a Mac
 (`app/tool/build-macos.sh`, `app/tool/build-ios.sh`); Android: `app/tool/build-android.sh`.
+
+Store builds:
+
+- macOS and iOS: `app/tool/build-macos.sh archive` and `app/tool/build-ios.sh archive` make a signed
+  App Store Connect package; they never upload it.
+- Android: `app/tool/build-android.sh` signs with the upload key that `app/android/key.properties`
+  names, when that file exists (it is never committed); without it, with the debug key.

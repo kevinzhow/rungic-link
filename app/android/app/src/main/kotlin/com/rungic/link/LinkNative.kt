@@ -155,26 +155,57 @@ class LinkNative(private val app: LinkApplication, messenger: BinaryMessenger) :
         }
     }
 
-    /** Asks for the microphone at this moment if it was never granted (as macOS's requestAccess
-     * does); without one, or refused, the call still starts and its uplink is silence. */
+    /**
+     * Asks for the microphone at this moment if it was never granted (as macOS's requestAccess
+     * does); without one, or refused, the call still starts and its uplink is silence.
+     *
+     * While the question is on screen the call's sound already plays and the uplink is silence;
+     * the microphone takes the silence's place once granted, and only then does this answer. The
+     * phone's CallDaemon ends a call's sound after 5 s without uplink, and before, nothing was
+     * played or sent until the person answered (G100 2026-12-23 14:26Z: rl-audio ended after
+     * 5.0 s, 0 bytes up, the question still on screen). Dart listens to the microphone's chunks
+     * before it calls this, so the silence reaches the call.
+     */
     private fun audioStart(call: MethodCall, result: MethodChannel.Result) {
         val voiceProcessing = call.argument<Boolean>("voiceProcessing") ?: true
         val pinInput = call.argument<String>("pinInput")
-        fun begin(microphone: Boolean, reason: String?) {
-            try {
-                if (microphone) LinkService.setMicrophone(true)
-                val opened = audio.start(microphone, voiceProcessing) { chunk -> microphoneSink?.success(chunk) }
-                if (!opened) LinkService.setMicrophone(false)
-                result.success(captureInfo(opened, if (microphone && !opened) "noDevice" else reason, pinInput))
-            } catch (e: Exception) {
-                Log.w(TAG, "audioStart: $e")
-                result.error("audio", e.toString(), null)
-            }
+        val sink: (ByteArray) -> Unit = { chunk -> microphoneSink?.success(chunk) }
+        fun answer(wanted: Boolean, opened: Boolean, reason: String?) =
+            result.success(captureInfo(opened, if (wanted && !opened) "noDevice" else reason, pinInput))
+        fun failed(e: Exception) {
+            Log.w(TAG, "audioStart: $e")
+            result.error("audio", e.toString(), null)
         }
-        if (!hasMicrophone()) {
-            begin(false, "noDevice")
-        } else {
-            app.permissions.request(Manifest.permission.RECORD_AUDIO) { granted -> begin(granted, if (granted) null else "denied") }
+        val permission = Manifest.permission.RECORD_AUDIO
+        try {
+            if (hasMicrophone() && app.permissions.granted(permission)) {
+                LinkService.setMicrophone(true)
+                val opened = audio.start(true, voiceProcessing, sink)
+                if (!opened) LinkService.setMicrophone(false)
+                return answer(true, opened, null)
+            }
+            LinkService.setMicrophone(false)
+            audio.start(false, voiceProcessing, sink)
+            if (!hasMicrophone()) return answer(false, false, "noDevice")
+        } catch (e: Exception) {
+            return failed(e)
+        }
+        val session = audio.session
+        app.permissions.request(permission) { granted ->
+            try {
+                when {
+                    !granted -> answer(false, false, "denied")
+                    session != audio.session -> answer(false, false, null)   // stopped, or another took over
+                    else -> {
+                        LinkService.setMicrophone(true)
+                        val opened = audio.addMicrophone(session)
+                        if (!opened) LinkService.setMicrophone(false)
+                        answer(true, opened, null)
+                    }
+                }
+            } catch (e: Exception) {
+                failed(e)
+            }
         }
     }
 

@@ -1,6 +1,7 @@
 // docs/123 通话延迟: the computer's bound on the phone's sound waiting to be played here, and the
 // call's latency counters. 24 kHz s16le: 48 bytes a millisecond.
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -40,6 +41,33 @@ void main() {
       expect(bound.drops, 1);
       // A whole second in one read: the newest 60 ms are kept.
       expect(PlayoutBound(targetBytes: 60 * ms, limitBytes: 200 * ms).admit(1000 * ms, 0, at(0)), 940 * ms);
+    });
+
+    // Android's player (CallAudio.kt) sounds only once its start threshold is queued: above what
+    // this bound lets wait it never starts, and the call is silent however much sound arrives
+    // (Play 0.1.0 (3), 2026-12-23). PlayStart in Pure.kt keeps it below.
+    test('a player that waits for a start threshold plays under the default bound only below 300 ms', () {
+      int playedWith(int thresholdBytes) {
+        final bound = PlayoutBound();
+        var queued = 0;
+        var played = 0;
+        var started = false;
+        for (var t = 0; t < 5000; t += 100) {              // the phone's sound, 100 ms at a time
+          queued += 100 * ms - bound.admit(100 * ms, queued, at(t));
+          if (queued >= thresholdBytes) started = true;
+          if (started) {
+            final out = math.min(queued, 100 * ms);
+            queued -= out;
+            played += out;
+          }
+        }
+        return played;
+      }
+
+      expect(PlayoutBound().limitBytes, 300 * ms, reason: 'PlayStart.BOUND_LIMIT_FRAMES in Pure.kt');
+      expect(playedWith(1000 * ms), 0, reason: "AudioTrack's default: its whole second of buffer");
+      expect(playedWith(100 * ms), greaterThan(4500 * ms), reason: 'PlayStart.THRESHOLD_FRAMES');
+      expect(playedWith(250 * ms), greaterThan(4500 * ms), reason: 'PlayStart.LEGACY_BUFFER_FRAMES');
     });
 
     // covers: desktop.rungic-link-mac/E7

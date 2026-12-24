@@ -101,30 +101,61 @@ public final class RungicLinkCore: NSObject, FlutterStreamHandler {
 
   /// No input device (a Mac mini) or no access: the call still plays here, the uplink is silence.
   /// 麦克风测试 starts the same way, optionally without voice processing.
+  ///
+  /// Access never asked yet: the call's sound plays and the uplink is silence while the question
+  /// is on screen; once granted the microphone takes the silence's place, and only then does this
+  /// answer (as Android's LinkNative.audioStart). The phone's CallDaemon ends a call's sound after
+  /// 5 s without uplink, and before, nothing played or went up until the person answered. Dart
+  /// listens to `rungic_link/microphone` before it asks, so that silence reaches the call.
   private func startAudio(voiceProcessing: Bool, pinInput: String, _ result: @escaping FlutterResult) {
+    let sink: (Data) -> Void = { [weak self] chunk in self?.microphoneSink?(FlutterStandardTypedData(bytes: chunk)) }
+    let failed: (Error) -> Void = { error in
+      result(FlutterError(code: "audio", message: error.localizedDescription, details: nil))
+    }
+    /// Starts the engine with the microphone or with silence, inside the session, and answers.
     let begin: (Bool, String?) -> Void = { [weak self] microphone, reason in
-      DispatchQueue.main.async {
+      self?.inSession { [weak self] error in
         guard let self else { return }
-        self.inSession { [weak self] error in
-          guard let self else { return }
-          if let error {
-            result(FlutterError(code: "audio", message: error.localizedDescription, details: nil))
-            return
-          }
-          let sink: (Data) -> Void = { [weak self] chunk in self?.microphoneSink?(FlutterStandardTypedData(bytes: chunk)) }
+        if let error { return failed(error) }
+        do {
+          try self.audio.start(microphone: microphone, voiceProcessing: voiceProcessing, pinInput: pinInput, sink)
+          result(self.captureInfo(microphone: microphone, reason: reason))
+        } catch let error as NSError where microphone && error == CallAudioEngine.noInput {
+          // No usable microphone after all: the call still plays here, the uplink is silence.
           do {
-            try self.audio.start(microphone: microphone, voiceProcessing: voiceProcessing, pinInput: pinInput, sink)
-            result(self.captureInfo(microphone: microphone, reason: reason))
-          } catch let error as NSError where microphone && error == CallAudioEngine.noInput {
-            // No usable microphone after all: the call still plays here, the uplink is silence.
-            do {
-              try self.audio.start(microphone: false, voiceProcessing: voiceProcessing, pinInput: pinInput, sink)
-              result(self.captureInfo(microphone: false, reason: "noDevice"))
-            } catch {
-              result(FlutterError(code: "audio", message: error.localizedDescription, details: nil))
-            }
+            try self.audio.start(microphone: false, voiceProcessing: voiceProcessing, pinInput: pinInput, sink)
+            result(self.captureInfo(microphone: false, reason: "noDevice"))
           } catch {
-            result(FlutterError(code: "audio", message: error.localizedDescription, details: nil))
+            failed(error)
+          }
+        } catch {
+          failed(error)
+        }
+      }
+    }
+    /// Silence now, the question meanwhile, the microphone once granted.
+    let ask: () -> Void = { [weak self] in
+      self?.inSession { [weak self] error in
+        guard let self else { return }
+        if let error { return failed(error) }
+        do {
+          try self.audio.start(microphone: false, voiceProcessing: voiceProcessing, pinInput: pinInput, sink)
+        } catch {
+          return failed(error)
+        }
+        let session = self.audio.session
+        AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
+          DispatchQueue.main.async {
+            guard let self else { return }
+            guard granted else { return result(self.captureInfo(microphone: false, reason: "denied")) }
+            // Stopped, or another capture took over, while the question was up.
+            guard session == self.audio.session else { return result(self.captureInfo(microphone: false, reason: nil)) }
+            do {
+              let opened = try self.audio.addMicrophone(session: session, voiceProcessing: voiceProcessing, pinInput: pinInput)
+              result(self.captureInfo(microphone: opened, reason: opened ? nil : "noDevice"))
+            } catch {
+              failed(error)
+            }
           }
         }
       }
@@ -133,8 +164,7 @@ public final class RungicLinkCore: NSObject, FlutterStreamHandler {
     do {
       try AudioRoute.configure(voiceChat: voiceProcessing)
     } catch {
-      result(FlutterError(code: "audio", message: error.localizedDescription, details: nil))
-      return
+      return failed(error)
     }
     let hasInput = AVAudioSession.sharedInstance().isInputAvailable
     #else
@@ -143,7 +173,11 @@ public final class RungicLinkCore: NSObject, FlutterStreamHandler {
     if !hasInput {
       begin(false, "noDevice")
     } else {
-      AVCaptureDevice.requestAccess(for: .audio) { granted in begin(granted, granted ? nil : "denied") }
+      switch AVCaptureDevice.authorizationStatus(for: .audio) {
+      case .authorized: begin(true, nil)
+      case .notDetermined: ask()
+      default: begin(false, "denied")              // refused, or restricted by the system
+      }
     }
   }
 

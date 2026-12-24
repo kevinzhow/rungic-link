@@ -4,8 +4,9 @@ interop test (test/gateway_interop_test.dart). Its platform bridge is the contra
 (gateway/tests/support/contracts.py), reached through Rungic's rungic_platform_transport
 (RUNGIC_SRC=<a Rungic checkout>), and its RDP target an echo server; the phone's person always says “一致”
 and ticks sms and desktop. Prints one JSON line {"port", "phoneId"} when listening, one line
-{"code"} when a pairing reaches the phone's confirmation, and runs until stdin closes. An argument
-is the port to listen on (default: any free one)."""
+{"code"} when a pairing reaches the phone's confirmation, and runs until stdin closes. A line
+`forget <computer id>` on stdin removes that computer as the phone's 移除 does (one line
+{"forgot"} back). An argument is the port to listen on (default: any free one)."""
 import asyncio
 import json
 import os
@@ -64,7 +65,14 @@ def main():
         threading.Thread(target=loop.run_forever, daemon=True).start()
         asyncio.run_coroutine_threadsafe(gateway.start(), loop).result(20)
         print(json.dumps({'port': gateway.port, 'phoneId': gateway.identity.id}), flush=True)
-        sys.stdin.read()
+        for line in sys.stdin:
+            if line.startswith('forget '):
+                computer = line.split()[1]
+
+                async def forget():
+                    return gateway.forget(computer)
+                found = asyncio.run_coroutine_threadsafe(forget(), loop).result(20)
+                print(json.dumps({'forgot': computer if found else None}), flush=True)
         asyncio.run_coroutine_threadsafe(gateway.close(), loop).result(20)
 
 

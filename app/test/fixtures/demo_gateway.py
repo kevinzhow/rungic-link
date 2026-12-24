@@ -219,7 +219,7 @@ class DemoDesktop(DesktopBackend):
         super().__init__(inhibit=lambda: None)
         self.cert = cert
 
-    def screens(self, grants=('desktop',)):
+    def screens(self, grants=('desktop',), linux=True):
         return {'screens': [{'id': 'desktop', 'name': '我的桌面'}]}
 
     def session(self, screen='desktop', profile='lan'):

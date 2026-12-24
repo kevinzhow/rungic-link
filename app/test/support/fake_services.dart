@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rungic_link_desktop/src/app/call_center.dart';
+import 'package:rungic_link_desktop/src/app/phones.dart';
 import 'package:rungic_link_desktop/src/app/recent_calls.dart';
 import 'package:rungic_link_desktop/src/app/sms_center.dart';
 import 'package:rungic_link_desktop/src/platform/capabilities.dart';
@@ -70,7 +71,7 @@ class FakeLink extends PhoneLink {
         );
 
   /// The phone's one address (docs/123 §2), and each address chosen in 设置, in order.
-  List<PhoneAddress> addressesNow = const [PhoneAddress('192.168.1.86', LinkRoute.lan)];
+  List<PhoneAddress> addressesNow = const [PhoneAddress('192.0.2.86', LinkRoute.lan)];
   final chosen = <PhoneAddress>[];
 
   @override
@@ -83,14 +84,23 @@ class FakeLink extends PhoneLink {
   @override
   DeviceStatus? get device => statusNow == LinkStatus.online ? deviceNow : null;
 
+  /// Where the phone is reached while online.
+  Endpoint endpointNow = const Endpoint('192.0.2.86', 47390, route: LinkRoute.lan);
+
   @override
-  Endpoint? get endpoint => statusNow == LinkStatus.online ? const Endpoint('192.168.1.86', 47390, route: LinkRoute.lan) : null;
+  Endpoint? get endpoint => statusNow == LinkStatus.online ? endpointNow : null;
 
   @override
   List<String> get grants => grantsNow ?? phone?.grants ?? const [];
 
+  /// 网关模式 (docs/123 §10): the gateway's link to the phone, as its `hello` gave it; null for a G100.
+  GatewayLink? gatewayNow;
+
   @override
-  LinkError? get lastError => statusNow == LinkStatus.offline ? const LinkError('unavailable', '连不上 192.168.1.86') : null;
+  GatewayLink? get gatewayLink => gatewayNow;
+
+  @override
+  LinkError? get lastError => statusNow == LinkStatus.offline ? const LinkError('unavailable', '连不上 192.0.2.86') : null;
 
   @override
   Stream<Event> get events => _events.stream;
@@ -183,4 +193,13 @@ Services fakeServices({
     calls: CallCenter(link, native, recents: recent),
     capabilities: capabilities,
   );
+}
+
+/// A test's one phone (the first paired, else the one being paired): the pages show every phone
+/// together, so only tests of a single phone reach it this way.
+extension OnePhone on Services {
+  PhoneSession get phone => phones.sessions.firstOrNull ?? phones.idle;
+  PhoneLink get link => phone.link;
+  SmsCenter get sms => phone.sms;
+  CallCenter get calls => phone.calls;
 }
