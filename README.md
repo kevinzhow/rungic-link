@@ -14,20 +14,25 @@ sound on the paired device), remote desktop and Android's own screen, on the loc
 
 ## The gateway and Rungic
 
-The gateway runs on the phone and reaches the phone through Rungic's own services. It works on two
-kinds of phone:
+The gateway is what Rungic Link's apps pair with. It reaches the phone through Rungic's own
+services. There are two setups:
 
-- **A rooted phone with the Rungic image.** Rungic's supervisors start the services as root.
-- **An ordinary Android phone without root.** The gateway runs in [Appine](https://github.com/mthli/appine), the Linux that needs
-  no root, and Rungic's services run with the shell user's permissions (what `adb shell` gets). They
-  are started in one of two ways:
-  - **wired**: the phone is plugged into a computer over USB, and the computer's adb starts them;
-  - **wireless**: the Rungic helper app on the phone connects to the phone's own wireless debugging
-    and starts them itself.
+- **A rooted phone with the Rungic image.** The gateway runs on the phone itself, and Rungic's
+  supervisors start the services as root.
+- **An ordinary Android phone without root (Rungic's gateway mode).** The gateway runs on another
+  Linux computer, such as a home server. On the phone, Rungic's services run with the shell user's
+  permissions (what `adb shell` gets), and the Rungic helper app starts them through the phone's own
+  wireless debugging. The helper app connects out to the gateway and passes its traffic on to those
+  services only. While the phone is plugged into the gateway's computer over USB, that connection
+  goes through the cable (an `adb reverse` port); otherwise it goes over the network.
+
+**Gateway mode is not in this repository yet.** The gateway here is the one that runs on the phone
+itself; the gateway side of gateway mode is still on branches of the Rungic repository and is being
+moved here.
 
 What each kind of phone can do:
 
-| | Rooted phone | Without root |
+| | Rooted phone | Without root (gateway mode) |
 |---|---|---|
 | Texts: list, read, send | Yes | Yes |
 | Calls: dial, answer, hang up, mute | Yes | Yes |
@@ -39,10 +44,10 @@ What each kind of phone can do:
 | Clipboard sync | Yes | Yes; after the phone unlocks it can take up to 30 s to catch up |
 | Battery and device status | Yes | Yes |
 | Linux-side extras: desktop boost, "show Linux" during a call, Linux microphone, camera and speaker | Yes | No |
-| After the phone restarts | The services start by themselves | The services must be started again: by the computer over the cable, or by the helper app once it reconnects to wireless debugging |
+| After the phone restarts | The services start by themselves | The services must be started again, by the helper app through wireless debugging |
 
-The services without root were tested on an unrooted Moto X70 Air Pro (Android 17, SELinux
-enforcing); the rooted setup on a Moto G100 with the Rungic image.
+Gateway mode was tested with an unrooted Moto X70 Air Pro (Android 17, SELinux enforcing) and a
+Linux home server as the gateway; the rooted setup on a Moto G100 with the Rungic image.
 
 The components the gateway uses are found where Rungic installs them: `rungic_platform_transport`
 and `rungic_services` (texts, calls, device state and files from Android's services),
@@ -57,7 +62,6 @@ Rungic builds its image package from a pinned commit of this repository (`gatewa
 ## Related projects
 
 - [Rungic](https://github.com/kevinzhow/Rungic): the phone system the gateway runs on, and the source of its services.
-- [Appine](https://github.com/mthli/appine): Linux on an Android phone without root; it hosts the gateway on such phones.
 - [RemoteSurfaceKit](https://github.com/kevinzhow/RemoteSurfaceKit): the RDP engine behind the remote desktop.
 - [charcoal-flutter](https://github.com/kevinzhow/charcoal-flutter): the app shell's design system (`charcoal_ui`).
 - [scrcpy](https://github.com/Genymobile/scrcpy): its server shows and controls Android's own screen.
