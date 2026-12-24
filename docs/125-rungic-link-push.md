@@ -2,13 +2,13 @@
 
 2026-12-22。[123](123-rungic-link.md)“电脑端：iPhone”是第一阶段，只管应用在前台时：iOS 挂起后台应用，连接随之断开。第二阶段让 iPhone 不在前台时也收得到来电和短信：**手机网关 → 推送中继（relay.gateway.example）→ APNs → iPhone**。来电走 VoIP 推送，PushKit 唤醒应用、立刻报给 CallKit，再连网关；短信走提醒推送，发件人和正文由网关加密，iPhone 上的通知服务扩展解开后显示，中继和 Apple 只见密文。
 
-本篇写的是做成了什么。没在真机上试过的见 §11。Android（FCM，2026-12-23）走同一个中继、同一套网关逻辑和同一段 Dart，差别见 §13。
+本篇写的是做成了什么。没在真机上试过的见 §12。Android（FCM，2026-12-23）走同一个中继、同一套网关逻辑和同一段 Dart，差别见 §13。
 
 Kevin 定的约束（2026-12-22）：中继用 Swift + Vapor，APNs 用 `vapor/apns`（APNSwift），令牌认证（.p8）；跑在 relay.gateway.example 上，独立容器，自己的标签和端口。Alice 定的（同日）：登记用方案 A（网关第一次调用就登记，不要邀请码，靠 §8 的限额兜底）；短信推送带发件人和正文，端到端加密（§7）。
 
 ## 1. 为什么要中继
 
-APNs 只接受持有团队 .p8 密钥的服务端发来的推送。这把密钥不能放到每台 Rungic 手机上（谁拿到手机镜像就能以我们的名义推送），所以网关请中继代发。中继只知道哪个网关、它的 iPhone 的推送令牌、什么时候推了哪一类；不知道号码，也读不到短信。
+APNs 只接受持有团队推送凭据（这里是 .p8 密钥）的服务端发来的推送。这把密钥不能放到每台 Rungic 手机上（谁拿到手机镜像就能以我们的名义推送），所以网关请中继代发。中继只知道哪个网关、它的 iPhone 的推送令牌、什么时候推了哪一类；不知道号码，也读不到短信。
 
 ## 2. 组成
 
@@ -20,13 +20,13 @@ iPhone 应用 ──(rl-ctl/1，已配对的 TLS)──▶ 手机网关 rungic-l
 |---|---|
 | 中继 | `relay/`（Swift 6.2，Vapor 4.122.4，vapor/apns 5.1.0，APNSwift 7.1.0）；接口细节见它的 `README.md` |
 | 网关 | `gateway/rungic_link/push.py`（加密、中继客户端、什么时候推给谁），`gateway.py`（`push.*` 三个请求），`identity.py`（配对记录里的推送登记） |
-| iPhone 原生 | `ios/Runner/LinkPush.swift`（PushKit、APNs 令牌、前后台）、`ios/Runner/CallKitCalls.swift`（推送来的来电）、`ios/Shared/PushSeal.swift`（共享钥匙串里的密钥、解密，应用和扩展共用）、`ios/NotificationService/`（通知服务扩展）、`ios/Runner/AppDelegate.swift` 与 `SceneDelegate.swift`（显式引擎） |
-| Dart | `lib/src/app/push_registration.dart`，`NativeBridge.pushInfo` / `pushEvents` / `onPushAway`，`CallCenter.woken` |
+| iPhone 原生 | `app/ios/Runner/LinkPush.swift`（PushKit、APNs 令牌、前后台）、`app/ios/Runner/CallKitCalls.swift`（推送来的来电）、`app/ios/Shared/PushSeal.swift`（共享钥匙串里的密钥、解密，应用和扩展共用）、`app/ios/NotificationService/`（通知服务扩展）、`app/ios/Runner/AppDelegate.swift` 与 `SceneDelegate.swift`（显式引擎） |
+| Dart | `app/lib/src/app/push_registration.dart`，`NativeBridge.pushInfo` / `pushEvents` / `pushAway`，`CallCenter.woken` |
 
 ## 3. 网关怎么向中继证明身份
 
 - **网关**用它已有的身份证书（[123](123-rungic-link.md) §1 的 P-256 自签名证书）做 TLS 客户端证书；中继把证书 DER 的 SHA-256 当网关 id，和配对用的是同一个。Python 一侧是 `ssl.SSLContext.load_cert_chain` 加 `http.client.HTTPSConnection`。
-- **中继**用一张长期的自签名证书（`CN=rungic-push-relay`，有效到 2126 年），网关按 DER 的 SHA-256 固定：`push.py` 的 `RELAY_PIN = 40acfdbf9ade507e562a1ac691fcf7dd4105b914c550351960f364c52d1346ed`。握手后先比指纹，不对就 `pin_mismatch`，一个字节都不发。不依赖 CA 和域名。
+- **中继**用一张长期的自签名证书（`CN=rungic-push-relay`，有效到 2126 年），网关按 DER 的 SHA-256 固定（指纹从哪里来见 §5.3）。握手后先比指纹，不对就 `pin_mismatch`，一个字节都不发。不依赖 CA 和域名。
 - **中继怎么收客户端证书**：TLS 由 Vapor 自己终止，前面不能有终止 TLS 的代理。`HTTPServer.Configuration.customCertificateVerifyCallbackWithMetadata` 接受任何非空的客户端证书链，处理请求时从 `Request.peerCertificateChain` 取叶证书算 id。只开 HTTP/1.1：Vapor 在 HTTP/2 的流通道里取不到对端证书链（读源码看到的，没跑过 HTTP/2）。没有客户端证书的连接在握手时就被拒绝。
 - **登记（方案 A）**：一个新证书第一次发来合法请求时建网关记录；每个来源 IP 每小时最多 10 个新网关。每个网关只能推给它自己登记的设备，而设备令牌只能从配对过的 iPhone 拿到。最坏的滥用是有人用自己的网关往装了 Rungic Link 的自己的 iPhone 推，靠 §8 的限额封顶。relay.gateway.example 上 Docker 的端口转发保留了来源地址（2026-12-22T12:45:15Z 的登记日志记的是 build-host 的公网 /24，不是 Docker 网桥）。
 
@@ -77,7 +77,7 @@ VoIP：  apns-push-type voip，topic com.kevinzhow.rungiclink.voip，priority 10
 
 ### 5.3 配置
 
-默认就推，中继和指纹是 `push.py` 里的常量。`~/.config/rungic-link/config.json` 的 `"push": false` 关掉；`"push": {"relay": "host:port", "pin": "<64 位十六进制>"}` 换中继。
+中继的地址和指纹不在网关代码里：平台的 `/usr/share/rungic-link/push.json` 给 `{"relay": "host:port", "pin": "<64 位十六进制>"}`，`~/.config/rungic-link/config.json` 的 `"push"`（同样两个键）逐项盖过它，`"push": false` 关掉。两处合起来没有中继或指纹时不推（`push.py` 的 `relay_settings`、`Pusher`）。Rungic 的 main 分支（2026-12-24）还没有装 `push.json`，所以 Rungic 手机上不在 `config.json` 里写 `push` 就不推。
 
 ## 6. iPhone 应用
 
@@ -145,15 +145,14 @@ VoIP 推送可能在应用没运行时把它拉起来，这时没有窗口场景
 | 项 | 值 |
 |---|---|
 | 地址 | `relay.gateway.example:47400`（IPv4 和 IPv6 都监听）；端口选前看过 `ss -ltn` 和 `docker ps`，没有占用 |
-| 证书指纹 | `40acfdbf9ade507e562a1ac691fcf7dd4105b914c550351960f364c52d1346ed`（从 build-host 经公网 `openssl s_client` 取到的一样） |
 | 容器 | `rungic-push-relay`，镜像 `rungic-push-relay:dev`（`sha256:7cd7e3d6187a…`，在 build-host 上构建，`docker save` 传过去），标签 `alice.rungic-push=1`，`--memory 256m`，`--restart unless-stopped`，日志 json-file 10 MB × 5；启动时占内存约 3 MB |
 | 数据 | 卷 `rungic-push-relay-data`（标签同上）挂在 `/data`，`relay.json` 0600，属容器里的 `relay` 用户（uid 999） |
 | 秘密 | `/opt/rungic-push-relay/`（0700 root）下 `tls/`（证书和私钥，私钥 0600）与 `apns/`（`AuthKey_XXXXXXXXXX.p8`，0600），两个子目录 0700、属 uid 999，只读挂进容器。.p8 只从 build-host 经 ssh 标准输入写进去，没进镜像、仓库和日志 |
 | 环境变量 | `RELAY_TLS_CERT`、`RELAY_TLS_KEY`、`APNS_KEY_PATH`、`APNS_KEY_ID=XXXXXXXXXX`、`APNS_TEAM_ID=ZF6B5F34CY`、`APNS_TOPIC=com.kevinzhow.rungiclink` |
 
-没动别的容器（`gost-*`、`condescending_meitner`）、1595 的 VPN 中继和主机网络配置；主机 nft 的 input 策略本来就是 accept，没有加规则。
+没动这台主机上别的容器、服务和网络配置。
 
-更新：在 build-host 上 `docker build -t rungic-push-relay:dev relay`，`docker save | gzip` 传到 relay.gateway.example `docker load`，再 `docker rm -f rungic-push-relay` 后用同样参数 `docker run`。数据在卷里，证书不变，网关的指纹不用改。换证书就要同时改 `push.py` 的 `RELAY_PIN` 并重新部署网关。
+更新：在 build-host 上 `docker build -t rungic-push-relay:dev relay`，`docker save | gzip` 传到 relay.gateway.example `docker load`，再 `docker rm -f rungic-push-relay` 后用同样参数 `docker run`。数据在卷里，证书不变，网关的指纹不用改。换证书就要同时换网关拿到的指纹（§5.3 的 `pin`）。
 
 ### 10.2 网关
 
@@ -174,9 +173,9 @@ VoIP 推送可能在应用没运行时把它拉起来，这时没有窗口场景
 
 - **中继**：`swift test` 27 个（XCTVapor，假 APNs；一个走真实的双向 TLS）：登记、令牌校验、只看得到自己的设备、410 删令牌、502/503、各项限额和 `Retry-After`、`relay.json` 0600、日志里没有令牌和 `sealed`。2026-12-22T12:42:52Z 在 build-host 的 `swift:6.2-noble` 容器里重跑过，全过。
 - **APNs 认证**：`rungic-push-relay apns-check` 用全零令牌推一次，四种组合 2026-12-22T12:44:34–35Z 都回 `{"reason":"BadDeviceToken","status":400}`（production / sandbox × alert / voip），不是认证错误：密钥、团队和两个 topic 都被接受。
-- **网关**：`gateway/tests/test_rungic_link_push.py`：加密（规范向量、篡改、附加数据、和 `cryptography` 交叉）、登记字段、中继客户端（真 TLS 的替身中继：出示网关证书、指纹不对什么都不发）、登记只在变了时告诉中继、在后台和断开时推来电和短信且前台连着不推、410 删令牌、忘掉 iPhone 时告诉中继、配置开关。`RUNGIC_PUSH_RELAY_E2E=1` 时多跑一个对真中继的测试：2026-12-22T12:45:15Z，中继新建了这个网关（日志 `newGateway`），来电和短信推到 APNs sandbox，APNs 回 `BadDeviceToken`，中继回 410，网关删掉了两个令牌。
+- **网关**：`gateway/tests/test_rungic_link_push.py`：加密（规范向量、篡改、附加数据、和 `cryptography` 交叉）、登记字段、中继客户端（真 TLS 的替身中继：出示网关证书、指纹不对什么都不发）、登记只在变了时告诉中继、在后台和断开时推来电和短信且前台连着不推、410 删令牌、忘掉 iPhone 时告诉中继、配置开关。`RUNGIC_PUSH_RELAY_E2E=1`（并且有 §5.3 的平台设置）时多跑一个对真中继的测试：2026-12-22T12:45:15Z，中继新建了这个网关（日志 `newGateway`），来电和短信推到 APNs sandbox，APNs 回 `BadDeviceToken`，中继回 410，网关删掉了两个令牌。
 - **Dart**：`test/push_registration_test.dart`（每次连上都登记、没令牌或没授权不登记、前后台告诉网关、VoIP 推送后马上连并重新要列表、报给 CallKit 的列表带 `seen`），`test/capabilities_test.dart` 跟着改了 `calls` 的参数。
-- **模拟器**（iOS 27.3，Mac mini，2026-12-22，集成测试和驱动脚本不提交）：真网关（契约替身做手机）经真中继、真 APNs sandbox 推到模拟器。模拟器拿到了 APNs 和 PushKit 两种令牌。下面的时间是 push5 这一轮（UTC；push3 在 13:05–13:07Z 跑过同样的前五步，结果相同）。证据在 Mac mini `/Volumes/Data/tmp/Alice/rl-ios/evidence/push5/`（截图、设备日志、网关日志），副本在 build-host `<evidence>/rl-ios-push/push5/`。
+- **模拟器**（iOS 27.3，Mac mini，2026-12-22，集成测试和驱动脚本不提交）：真网关（契约替身做手机）经真中继、真 APNs sandbox 推到模拟器。模拟器拿到了 APNs 和 PushKit 两种令牌。下面的时间是 push5 这一轮（UTC；push3 在 13:05–13:07Z 跑过同样的前五步，结果相同）。证据（截图、设备日志、网关日志）没有提交。
   - 应用在后台（还连着、已告诉网关 `away`）时手机收到短信：网关推出，通知服务扩展解开，横幅显示标题“招商银行”、副标题“95555”、正文“您的验证码是 731905，5 分钟内有效。…”（13:15:25Z 推出，截图 p02-relay-banner-3）。
   - 经中继推一条用别的密钥加密的：扩展照样被调起，显示“Rungic Link / 新短信”（13:15:42Z，p03）。
   - `xcrun simctl push` 的模拟推送：通知显示“Rungic Link / 新短信”，但这个版本的模拟器**不为 simctl 的推送调起通知服务扩展**（设备日志里没有 ServiceExtension 的记录），所以解密只能用真 APNs 推送看（13:16:02Z，p04）。
@@ -185,7 +184,7 @@ VoIP 推送可能在应用没运行时把它拉起来，这时没有窗口场景
   - 通知权限：iOS 在应用启动时弹的权限框 simctl 授不了，证据脚本用一个不提交的 XCUITest 在 SpringBoard 上点“允许”。
   - 回到前台：重新连上，`push.away false`，短信页里有新短信（13:17:46Z，p06）。
   - 前一轮（push4，13:09–13:12Z）没走到推送：配对连接在模拟器上 14 秒后才到网关、被中止（网关日志 `handshake … ConnectionAbortedError`，同一时间设备日志有 `Keyboard queue task timeout`），测试在“比对数字”处超时；原样重跑（push5）通过。推测是模拟器卡顿，没再查。
-  - 加了 `pushWoken`（§6.3）之后重跑一轮（push6，13:30–13:37Z，证据同目录 `push6/`）：配对、登记、连着时的 VoIP 推送（`pushWake seq=1`，13:34:47Z）、断开时的 VoIP 推送（显示名“13800138001”，13:35:22Z；重连后记下的挂断送到网关，13:36:03Z）和回到前台都和 push5 一样。这一轮通知权限框在应用转到后台时才被点，没点上（设备日志 `UNAuthorizationStatus=NotDetermined`，通知被系统丢掉），所以短信横幅那三步没有显示；这是证据脚本的时机问题，应用的通知路径以 push5 为准。
+  - 加了 `pushWoken`（§6.3）之后重跑一轮（push6，13:30–13:37Z）：配对、登记、连着时的 VoIP 推送（`pushWake seq=1`，13:34:47Z）、断开时的 VoIP 推送（显示名“13800138001”，13:35:22Z；重连后记下的挂断送到网关，13:36:03Z）和回到前台都和 push5 一样。这一轮通知权限框在应用转到后台时才被点，没点上（设备日志 `UNAuthorizationStatus=NotDetermined`，通知被系统丢掉），所以短信横幅那三步没有显示；这是证据脚本的时机问题，应用的通知路径以 push5 为准。
 
 ## 12. 没有验证的
 
@@ -206,9 +205,9 @@ Android 应用 ──(rl-ctl/1)──▶ 手机网关 ──(双向 TLS)──�
 
 | 部分 | 代码 |
 |---|---|
-| 中继 | `Sources/RungicPushRelay/FCM.swift`（服务账号、OAuth2 访问令牌、FCM v1 消息与发送）、`FCMCheckCommand.swift`（`fcm-check`）、`Relay.swift`（登记与两个推送接口按记录选 APNs 或 FCM）、`Store.swift`（`fcmToken`）、`Config.swift`、`Configure.swift`；依赖加 `vapor/jwt-kit` 5.9.2（RS256 签名）和 AsyncHTTPClient |
+| 中继 | `relay/Sources/RungicPushRelay/FCM.swift`（服务账号、OAuth2 访问令牌、FCM v1 消息与发送）、`FCMCheckCommand.swift`（`fcm-check`）、`Relay.swift`（登记与两个推送接口按记录选 APNs 或 FCM）、`Store.swift`（`fcmToken`）、`Config.swift`、`Configure.swift`；依赖加 `vapor/jwt-kit` 5.9.2（RS256 签名）和 AsyncHTTPClient |
 | 网关 | `push.py`（`check_registration` 认 `platform: android`、`RelayClient.register` 发 Android 的体、`call_token`/`text_token` 选令牌）、`identity.py`（三种令牌都没了才删登记）、`gateway.py`（`peers` 多显示 `fcm`） |
-| Android 原生 | `LinkPush.kt`（令牌、`pushInfo`、收到消息；`LinkMessagingService`）、`PushSeal.kt`（解密与读消息，JVM 测试）、`CallPlan.kt` / `TelecomCalls.kt`（推送来的待确认来电）、`LinkNotifications.kt`（`push-sms`）、`app/google-services.json` |
+| Android 原生 | `LinkPush.kt`（令牌、`pushInfo`、收到消息；`LinkMessagingService`）、`PushSeal.kt`（解密与读消息，JVM 测试）、`CallPlan.kt` / `TelecomCalls.kt`（推送来的待确认来电）、`LinkNotifications.kt`（`push-sms`）、`app/android/app/google-services.json` |
 | Dart | 不变：`LinkCapabilities.android.pushes` 改为真，`PushRegistration` 照 iOS 的流程走 |
 
 ### 13.2 为什么用原生 FirebaseMessagingService，不用 FlutterFire
@@ -220,7 +219,7 @@ Android 应用 ──(rl-ctl/1)──▶ 手机网关 ──(双向 TLS)──�
 - 推送的 Dart 接口 iOS 已经有了（`pushInfo` / `pushChanged` / `pushWake` / `pushWoken`），原生照着实现，`PushRegistration` 一行不改，iOS 和 Android 走同一段代码。FlutterFire 要在 Dart 里另起一套令牌和消息接口，还会把 `firebase_core` 带进 macOS 和 iOS 的构建。
 - 解密、短信通知和响铃都在原生（Telecom、通知），和 iOS 的 PushKit、通知服务扩展在原生一样。
 
-`google-services.json`（项目 `rungic-link`，包名 `com.rungic.link`）提交在 `android/app/` 下：Firebase 的说明是 Firebase 服务的 API 密钥“可以放进代码和提交的配置文件”（https://firebase.google.com/docs/projects/api-keys），这个文件里只有项目号、应用 id 和这样的 API 密钥。
+`google-services.json`（项目 `rungic-link`，包名 `com.rungic.link`）提交在 `app/android/app/` 下：Firebase 的说明是 Firebase 服务的 API 密钥“可以放进代码和提交的配置文件”（https://firebase.google.com/docs/projects/api-keys），这个文件里只有项目的编号、名字和存储桶名，应用 id，和这样的 API 密钥。
 
 ### 13.3 中继
 
@@ -250,7 +249,7 @@ Android 应用 ──(rl-ctl/1)──▶ 手机网关 ──(双向 TLS)──�
 - 来电：`TelecomCalls.pushed` 立刻响（CallStyle 通知和 Telecom 的来电，号码解得开就显示，解开了但号码是空的显示“未知号码”，解不开显示“来电”，和 `CallKitCalls.update(number:)` 一样），然后 `pushWake {call, seq}` 给 Flutter——和 iOS 的 `reportPushed` 加 `pushWake` 一样。`CallPlan` 照 `CallKitCalls` 的规则：连上后的列表里有它就确认（号码换成手机给的）；推送之后要的列表（`seen ≥ seq`）里没有，就以对方挂断结束；10 秒没确认就结束，通知“连不上手机，这通来电没法在这里接”；确认前的接听、拒接先记下，确认后再发给手机（一分钟后作废）。
 - 几台手机（docs/123“电脑端：几台手机”）：每台手机的网关各自登记、各自推，密钥是这台设备身份的，只有一个。推送里没有手机，所以和 iOS 一样：收到推送每台都重新连、重新要列表；推送来的来电的通知标题先是“来电”（不带手机名），转正时补上成“来电 · 手机名”（`CallPlan.Step.Confirmed.phone`）。
 - 短信：用密钥解开，照通知服务扩展的样子显示：有名字时标题是名字、号码在下面（`setSubText`），否则标题是号码；解不开是“Rungic Link / 新短信”。和 iOS 一样没有“回复”按钮，点开是应用。
-- 有了 FCM，不再直接请求电池优化豁免：Google Play 只许不能用 FCM 的应用用 `ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`（https://developer.android.com/training/monitoring-device-state/doze-standby#exemption-cases）。清单去掉了 `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`，连上手机后的一次性询问也去掉了；设置 › 后台运行 还在，点“去设置”打开系统的电池优化列表。
+- 有了 FCM，不再直接请求电池优化豁免：能用 FCM 的通话、聊天应用直接请求豁免（`ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`），Google Play 不接受（https://developer.android.com/training/monitoring-device-state/doze-standby#exemption-cases）。清单去掉了 `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`，连上手机后的一次性询问也去掉了；设置 › 后台运行 还在，点“去设置”打开系统的电池优化列表。
 
 ### 13.6 和 iPhone 还不一样的地方
 
@@ -268,17 +267,17 @@ Android 应用 ──(rl-ctl/1)──▶ 手机网关 ──(双向 TLS)──�
 ### 13.7 检查
 
 - 中继：`swift test` 39 个（原 27 个加 12 个 FCM），其中 FCM 的测试对本机上的假 Google（假令牌端点验证 RS256 签名和声明，假 FCM 记录消息），密钥是测试时生成的 RSA 2048。
-- 网关：`gateway/tests/test_rungic_link_push.py` 多三个（Android 登记的检查、中继客户端发的 Android 体、Android 设备断开时来电和短信加密推出、连着不推、410 删登记），`test_rungic_link*.py` 105 个通过。
-- Android：`PushTest.kt`（用 `push.py` 生成的密文核对解密、短信显示、推送来的来电在 `CallPlan` 里的每一步），`gradlew :app:testDebugUnitTest` 45 个通过。
+- 网关：`gateway/tests/test_rungic_link_push.py` 多三个（Android 登记的检查、中继客户端发的 Android 体、Android 设备断开时来电和短信加密推出、连着不推、410 删登记）。`gateway/tests/` 现在共 92 个：设 `RUNGIC_SRC` 时 91 个通过、1 个跳过（§11 对真中继的那个），不设时 81 个通过、11 个跳过。
+- Android：`PushTest.kt`（用 `push.py` 生成的密文核对解密、短信显示、推送来的来电在 `CallPlan` 里的每一步），`gradlew :app:testDebugUnitTest`。
 - Dart：`push_registration_test.dart` 多一个（Android 的登记和唤醒走 iOS 同一段代码），`android_calls_test.dart` 改为“不主动请求豁免”。
-- 模拟器：**没跑成**。2026-12-23 00:43–02:26Z 在 build-host 上用租用工具冷启动四次（API 36 google_apis x86_64 三次、API 34 一次，swiftshader、2 核），都在开机超时（600 秒一次、1800 秒三次）内没开完机；那段时间 build-host 负载 44–77（16 核），大头是别人的 `flutter_tester` 和另外几台模拟器。证据：build-host `<evidence>/rl-android-fcm-ev/20261223T022637Z-emulator-boot-failures.txt`。所以拿 FCM 令牌、唤醒、推送来的来电和短信在系统里的样子都没在模拟器上看过（未核）；`LinkMessagingService` 本身没有测试，测到的是它调的纯逻辑（解封、`PushMessages`、`CallPlan`）。
+- 模拟器：**没跑成**。2026-12-23 00:43–02:26Z 在 build-host 上用租用工具冷启动四次（API 36 google_apis x86_64 三次、API 34 一次，swiftshader、2 核），都在开机超时（600 秒一次、1800 秒三次）内没开完机；那段时间 build-host 负载 44–77（16 核），大头是别人的 `flutter_tester` 和另外几台模拟器。所以拿 FCM 令牌、唤醒、推送来的来电和短信在系统里的样子都没在模拟器上看过（未核）；`LinkMessagingService` 本身没有测试，测到的是它调的纯逻辑（解封、`PushMessages`、`CallPlan`）。
 
 ### 13.8 在模拟器上怎么看（没跑，步骤）
 
-在 build-host 上，`O=/var/tmp/build/rl-android-fcm-out`，应用目录里：
+在 build-host 上，`O=<输出目录>`，应用目录（`app/`）里：
 
 1. 租一台带 Google Play 服务的模拟器（`google_apis` 镜像带 `com.google.android.gms`，开机后 `pm list packages | grep gms` 核对），`adb root`，装 `tool/build-android.sh x64` 出的包，`pm grant com.rungic.link android.permission.POST_NOTIFICATIONS`。
-2. 起替身网关，推送改走 adb：`ADB=~/android-sdk/platform-tools/adb python3 test/fixtures/demo_gateway.py $O/gw/state --port 47490 --push-adb <serial>`（控制口 47499）。应用里配对 `10.0.2.2:47490`。
+2. 起替身网关，推送改走 adb：`ADB=<adb 的路径> python3 test/fixtures/demo_gateway.py $O/gw/state --port 47490 --push-adb <serial>`（控制口 47499）。应用里配对 `10.0.2.2:47490`。
 3. 令牌：`adb logcat -s rl-push` 里有 `FCM token xxxxxx…yyyyyy`（只留头尾 6 个字符）；模拟器从 build-host 连不上 Google 时这里是错误，照实记下，不设代理。网关的 `peers` 里这台设备 `push.fcm: true`。
 4. 让连接断开但应用不处于“强行停止”：在模拟器里 `iptables -I OUTPUT -d 10.0.2.2 -p tcp --dport 47490 -j REJECT`（root），等网关记下断开。
 5. 控制口 `ring`、`sms 95555 您的验证码是 731905`：替身网关的 `AdbPush` 先 `cmd deviceidle tempwhitelist -d 10000 com.rungic.link`（代替 FCM 高优先级消息给的临时豁免），再 `am broadcast -a com.google.android.c2dm.intent.RECEIVE -n com.rungic.link/com.google.firebase.iid.FirebaseInstanceIdReceiver --es google.message_id 0:… --es kind call …`，这样进的是 Firebase SDK 自己的接收器、再到 `LinkMessagingService.onMessageReceived`，和真消息同一条路（推测：root 发的广播不受接收器要的 `com.google.android.c2dm.permission.SEND` 限制，没试过；不行就只剩直接调处理函数的仪器测试）。看：Telecom `RINGING`（`dumpsys telecom`）、通知、`rl-service: start (push)`；10 秒后（iptables 还在）通话结束并出“连不上手机……”；删掉 iptables 规则再推一次，连上后来电转正、号码是网关给的。短信：通知标题是号码（或通讯录名字）、正文是短信。

@@ -3,12 +3,10 @@
 Rungic phone gateways call this relay over HTTPS with mutual TLS. The relay sends Apple push
 notifications to the gateway's paired iPhones (VoIP pushes for incoming calls, alert pushes for
 SMS) and Firebase Cloud Messaging data messages to its paired Android devices. APNs uses token auth
-(.p8); FCM uses HTTP v1 with a service-account key (OAuth2 access tokens signed with jwt-kit). The relay never sees message contents: caller numbers and SMS text
+(.p8); FCM uses HTTP v1 with a service-account key (an OAuth2 access token, obtained with a JWT assertion that jwt-kit signs). The relay never sees message contents: caller numbers and SMS text
 arrive already sealed (an opaque base64 `sealed` field) and are passed through unchanged.
 
-Design background (Chinese): `docs/125-rungic-link-push.md`. Where it differs, this README and the
-code are current: there is no SMS coalescing (each SMS is its own notification, no collapse id),
-the store is a JSON file rather than SQLite, and request logs go to stdout.
+Design background and records (Chinese): [docs/125](../docs/125-rungic-link-push.md).
 
 Stack: Swift 6.2, Vapor 4, `vapor/apns` 5.1.0 (APNSwift 7), `vapor/jwt-kit` 5.9 (FCM's OAuth2 assertion).
 
@@ -47,7 +45,7 @@ JSON in and out. Errors are `{"error":{"code":"...","message":"..."}}`.
 |---|---|---|
 | `GET /v1/health` | | 200 `{"ok":true}` |
 | `PUT /v1/devices/{device}` | `{"voipToken": hex\|null, "alertToken": hex\|null, "topic": APNS_TOPIC, "environment": "production"\|"sandbox"}` | 204. Tokens: hex, even length, 32..400 chars, at least one. Upsert per (gateway, device). |
-| `PUT /v1/devices/{device}` (Android) | `{"fcmToken": "...", "topic": FCM_PACKAGE}` | 204. `fcmToken`: 32..4096 chars of `A-Z a-z 0-9 - _ :`; no APNs tokens and no `environment` alongside it. |
+| `PUT /v1/devices/{device}` (Android) | `{"fcmToken": "...", "topic": FCM_PACKAGE}` | 204. `fcmToken`: 32..4096 chars of `A-Z a-z 0-9 - _ :`; no APNs tokens alongside it; an `environment` is ignored (the record says `production`). |
 | `DELETE /v1/devices/{device}` | | 204, also when it did not exist |
 | `POST /v1/devices/{device}/call` | `{"call": "1..128 chars", "sealed": "base64 <= 3000, optional"}` | 200 `{"apnsId": "..."}` (Android: `{"fcmId": "..."}`); 404 `not_found` without a voipToken (or fcmToken) |
 | `POST /v1/devices/{device}/sms` | `{"count": 1..99, "sealed": "base64 <= 3000, optional"}` | 200 `{"apnsId": "..."}` (Android: `{"fcmId": "..."}`); 404 `not_found` without an alertToken (or fcmToken) |
@@ -128,11 +126,11 @@ as well (the command is set up after APNs) and a service account.
 
 ## Build and test
 
-Build and test in Docker on an x86_64 host (build-host), e.g.:
+Build and test in Docker, for example on an x86_64 Linux host, from `relay/`:
 
 ```
 docker run --rm --memory 12g --cpus 8 \
-  -v "$PWD":/src -v /var/tmp/build/push-build/spm-cache:/root/.cache -w /src \
+  -v "$PWD":/src -w /src \
   swift:6.2-noble swift test
 
 docker build -t rungic-push-relay:dev .
