@@ -89,9 +89,14 @@ def test_registration_fields_are_checked():
             push.check_registration({**good, **change})
 
 
-def test_the_relay_setting_and_its_pin():
+def test_the_relay_setting_and_its_pin(tmp_path):
+    global DEFAULTS
+    DEFAULTS = tmp_path / 'push.json'
+    DEFAULTS.write_text(json.dumps({'relay': '192.0.2.1:47400', 'pin': 'ab' * 32}))
     assert push.relay_settings(False) is None
-    assert push.relay_settings(None)['host'] == push.RELAY_HOST
+    assert push.relay_settings(None, defaults='/nonexistent') is None, 'no platform relay, no push'
+    assert push.relay_settings(None, defaults=DEFAULTS)['host'] == '192.0.2.1'
+    assert push.relay_settings({'pin': 'cd' * 32}, defaults=DEFAULTS) == {'host': '192.0.2.1', 'port': 47400, 'pin': 'cd' * 32}
     assert push.relay_settings({'relay': '[::1]:9', 'pin': 'AB' * 32}) == {'host': '::1', 'port': 9, 'pin': 'ab' * 32}
     for bad in ({'relay': 'nohost'}, {'pin': 'xyz'}):
         with pytest.raises(ValueError):
@@ -362,10 +367,14 @@ async def _forget(gateway, peer_id):
 
 
 # covers: desktop.rungic-link-push/E1
-def test_the_relay_is_on_by_default_and_off_when_the_setting_says_so(home):
+def test_the_relay_is_the_platforms_and_off_when_the_setting_says_so(home, monkeypatch, tmp_path):
     root, paths = home
     paths.config.mkdir(parents=True)
-    assert from_settings(paths, sources=[]).pusher.enabled is bool(push.RELAY_PIN)
+    monkeypatch.setattr(push, 'DEFAULTS', tmp_path / 'none.json')
+    assert from_settings(paths, sources=[]).pusher.enabled is False, 'no relay installed'
+    (tmp_path / 'push.json').write_text(json.dumps({'relay': '192.0.2.1:47400', 'pin': 'ab' * 32}))
+    monkeypatch.setattr(push, 'DEFAULTS', tmp_path / 'push.json')
+    assert from_settings(paths, sources=[]).pusher.enabled is True
     paths.settings.write_text(json.dumps({'push': False}))
     assert from_settings(paths, sources=[]).pusher.enabled is False
     paths.settings.write_text(json.dumps({'push': {'relay': '127.0.0.1:1', 'pin': 'ab' * 32}}))
@@ -377,7 +386,7 @@ def test_the_relay_is_on_by_default_and_off_when_the_setting_says_so(home):
 # covers: desktop.rungic-link-push/E2
 @pytest.mark.skipif(not os.environ.get('RUNGIC_PUSH_RELAY_E2E'), reason='set RUNGIC_PUSH_RELAY_E2E=1 to reach the relay')
 def test_the_deployed_relay_takes_the_gateway_and_apple_refuses_a_made_up_token(home, caplog):
-    """The default relay and pin: the gateway's certificate is taken (a new gateway on first use), the
+    """The platform's relay and pin (DEFAULTS): the gateway's certificate is taken (a new gateway on first use), the
     pushes go to APNs, and Apple's BadDeviceToken for a token of zeros comes back as 410, so the
     gateway drops each token and with the last one the registration."""
     root, paths = home

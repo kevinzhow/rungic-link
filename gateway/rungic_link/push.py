@@ -31,17 +31,17 @@ import os
 import re
 import ssl
 from collections import OrderedDict
+from pathlib import Path
 
 from .identity import cert_id
 
 log = logging.getLogger('rungic-link')
 
-# The relay on relay.gateway.example (docs/125 §9). config.json's "push": {"relay": "host:port", "pin": "<hex>"}
-# replaces it; "push": false turns pushing off.
-RELAY_HOST = 'relay.gateway.example'
+# The relay (docs/125 §9) is the platform's: its package installs DEFAULTS, {"relay": "host:port",
+# "pin": "<hex>"} (the SHA-256 of the relay certificate's DER). config.json's "push" with the same keys
+# replaces it; "push": false turns pushing off; with neither, there is no relay and no push.
+DEFAULTS = Path('/usr/share/rungic-link/push.json')
 RELAY_PORT = 47400
-# The SHA-256 of the relay certificate's DER (self-signed, CN=rungic-push-relay, made on relay.gateway.example 2026-12-22).
-RELAY_PIN = '40acfdbf9ade507e562a1ac691fcf7dd4105b914c550351960f364c52d1346ed'
 
 KEY_BYTES = 32
 NONCE_BYTES = 12
@@ -236,7 +236,7 @@ class RelayError(Exception):
 class RelayClient:
     """The relay's HTTP API (docs/125 §4) over mutual TLS with the relay's certificate pinned."""
 
-    def __init__(self, identity, host=RELAY_HOST, port=RELAY_PORT, pin=RELAY_PIN, timeout=TIMEOUT_S):
+    def __init__(self, identity, host, port=RELAY_PORT, pin='', timeout=TIMEOUT_S):
         self.identity, self.host, self.port, self.pin, self.timeout = identity, host, port, (pin or '').lower(), timeout
 
     def context(self):
@@ -289,22 +289,30 @@ class RelayClient:
         return self.request('POST', f'/v1/devices/{device}/sms', {'count': count, 'sealed': sealed})
 
 
-def relay_settings(config):
-    """config.json's "push" (docs/125 §9): None when pushing is off."""
+def platform_defaults(path=None):
+    try:
+        data = json.loads(Path(path or DEFAULTS).read_text())
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def relay_settings(config, defaults=None):
+    """config.json's "push" over the platform's DEFAULTS (docs/125 §9): None when pushing is off or
+    no relay is set."""
     if config is False:
         return None
-    config = config if isinstance(config, dict) else {}
-    host, port = RELAY_HOST, RELAY_PORT
-    relay = config.get('relay')
-    if isinstance(relay, str) and relay:
-        host, _, given = relay.rpartition(':')
-        if not host or not given.isdigit():
-            raise ValueError('config.json: push.relay must be "host:port"')
-        host, port = host.strip('[]'), int(given)
-    pin = config.get('pin', RELAY_PIN)
+    config = {**platform_defaults(defaults), **(config if isinstance(config, dict) else {})}
+    pin = config.get('pin', '')
     if not isinstance(pin, str) or (pin and not re.match(r'^[0-9a-fA-F]{64}$', pin)):
         raise ValueError('config.json: push.pin must be 64 hex characters')
-    return {'host': host, 'port': port, 'pin': pin.lower()}
+    relay = config.get('relay')
+    if not relay:
+        return None
+    host, _, given = relay.rpartition(':') if isinstance(relay, str) else ('', '', '')
+    if not host or not given.isdigit():
+        raise ValueError('config.json: push.relay must be "host:port"')
+    return {'host': host.strip('[]'), 'port': int(given), 'pin': pin.lower()}
 
 
 class Pusher:
