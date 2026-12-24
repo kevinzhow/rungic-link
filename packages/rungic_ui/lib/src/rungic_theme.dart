@@ -3,7 +3,7 @@
 /// mirrors it: change Theme.qml and this file together (test/rungic_theme_test.dart compares them).
 ///
 /// This is the only file in lib/src and Link's lib/src/ui with colour literals
-/// (apps/rungic_link_desktop/test/ui_literals_test.dart).
+/// (app/test/ui_literals_test.dart).
 ///
 /// Link's own additions, all marked “Link:” below, are for a pointer and a keyboard, which the
 /// phone's QML does not have: a hover fill and the focus ring's geometry as a painted ring.
@@ -182,7 +182,7 @@ class RungicTokens {
   static String? get fontFamily => fontFamilyOverride;
   static List<String>? get fontFallback => fontFallbackOverride;
 
-  /// Link: for offscreen renders, which have no system font (apps/rungic_link_desktop/test/screens_test.dart).
+  /// Link: for offscreen renders, which have no system font (app/test/screens_test.dart).
   static String? fontFamilyOverride;
   static List<String>? fontFallbackOverride;
   static String monoFamily = 'Menlo';

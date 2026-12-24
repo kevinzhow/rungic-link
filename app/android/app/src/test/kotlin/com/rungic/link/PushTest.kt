@@ -13,7 +13,7 @@ private val KEY = ByteArray(32) { it.toByte() }
 private val DEVICE = "e".repeat(64)
 private val SECRET = PushSecret(DEVICE, KEY)
 
-// Sealed by agent/workspace/rungic_link/push.py `seal` (key 00..1f, device e×64, fixed nonces).
+// Sealed by gateway/rungic_link/push.py `seal` (key 00..1f, device e×64, fixed nonces).
 private const val SEALED_CALL = "AAAAAAAAAAAAAAAAdZ7bq9hO5s8qkokXKR+pqeJyZWsYsVAN/UKDmR7IqIADIaHEl7dKdX8="
 private const val SEALED_NAMED_TEXT = "AAECAwQFBgcICQoLPCCwaaqI4CGtY66+hNxNT6/2pUCVAyteAkfHY5/B5yiF+QRwR26Tf9QlmXUnpx8L32BQuHj6g/he4wgjONLC3sAM9krj4RZRLGSGTs3hb4VdqPNCVIXY8xhoGCXrRlEsR9oksP9TFRP7IH6OoGS4Nc6bqQ=="
 private const val SEALED_TEXT = "AQEBAQEBAQEBAQEBDOGDRwfoSlz0dlYoLl5i6OlCr/nl5m6o0eEnzvVg3B2M9AM7xKx6AiVY7gZ5NVSmSalsMOta+VQR"

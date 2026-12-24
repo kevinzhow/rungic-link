@@ -1,4 +1,4 @@
-# From Rungic Link's .gitignore (apps/rungic_link_desktop/.gitignore), the lines for a Dart package.
+# From Rungic Link's .gitignore (app/.gitignore), the lines for a Dart package.
 # Miscellaneous
 *.class
 *.log

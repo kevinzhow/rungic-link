@@ -18,8 +18,8 @@ iPhone 应用 ──(rl-ctl/1，已配对的 TLS)──▶ 手机网关 rungic-l
 
 | 部分 | 代码 |
 |---|---|
-| 中继 | `services/rungic-push-relay/`（Swift 6.2，Vapor 4.122.4，vapor/apns 5.1.0，APNSwift 7.1.0）；接口细节见它的 `README.md` |
-| 网关 | `agent/workspace/rungic_link/push.py`（加密、中继客户端、什么时候推给谁），`gateway.py`（`push.*` 三个请求），`identity.py`（配对记录里的推送登记） |
+| 中继 | `relay/`（Swift 6.2，Vapor 4.122.4，vapor/apns 5.1.0，APNSwift 7.1.0）；接口细节见它的 `README.md` |
+| 网关 | `gateway/rungic_link/push.py`（加密、中继客户端、什么时候推给谁），`gateway.py`（`push.*` 三个请求），`identity.py`（配对记录里的推送登记） |
 | iPhone 原生 | `ios/Runner/LinkPush.swift`（PushKit、APNs 令牌、前后台）、`ios/Runner/CallKitCalls.swift`（推送来的来电）、`ios/Shared/PushSeal.swift`（共享钥匙串里的密钥、解密，应用和扩展共用）、`ios/NotificationService/`（通知服务扩展）、`ios/Runner/AppDelegate.swift` 与 `SceneDelegate.swift`（显式引擎） |
 | Dart | `lib/src/app/push_registration.dart`，`NativeBridge.pushInfo` / `pushEvents` / `onPushAway`，`CallCenter.woken` |
 
@@ -153,7 +153,7 @@ VoIP 推送可能在应用没运行时把它拉起来，这时没有窗口场景
 
 没动别的容器（`gost-*`、`condescending_meitner`）、1595 的 VPN 中继和主机网络配置；主机 nft 的 input 策略本来就是 accept，没有加规则。
 
-更新：在 build-host 上 `docker build -t rungic-push-relay:dev services/rungic-push-relay`，`docker save | gzip` 传到 relay.gateway.example `docker load`，再 `docker rm -f rungic-push-relay` 后用同样参数 `docker run`。数据在卷里，证书不变，网关的指纹不用改。换证书就要同时改 `push.py` 的 `RELAY_PIN` 并重新部署网关。
+更新：在 build-host 上 `docker build -t rungic-push-relay:dev relay`，`docker save | gzip` 传到 relay.gateway.example `docker load`，再 `docker rm -f rungic-push-relay` 后用同样参数 `docker run`。数据在卷里，证书不变，网关的指纹不用改。换证书就要同时改 `push.py` 的 `RELAY_PIN` 并重新部署网关。
 
 ### 10.2 网关
 
@@ -174,7 +174,7 @@ VoIP 推送可能在应用没运行时把它拉起来，这时没有窗口场景
 
 - **中继**：`swift test` 27 个（XCTVapor，假 APNs；一个走真实的双向 TLS）：登记、令牌校验、只看得到自己的设备、410 删令牌、502/503、各项限额和 `Retry-After`、`relay.json` 0600、日志里没有令牌和 `sealed`。2026-12-22T12:42:52Z 在 build-host 的 `swift:6.2-noble` 容器里重跑过，全过。
 - **APNs 认证**：`rungic-push-relay apns-check` 用全零令牌推一次，四种组合 2026-12-22T12:44:34–35Z 都回 `{"reason":"BadDeviceToken","status":400}`（production / sandbox × alert / voip），不是认证错误：密钥、团队和两个 topic 都被接受。
-- **网关**：`tools/tests/test_rungic_link_push.py`：加密（规范向量、篡改、附加数据、和 `cryptography` 交叉）、登记字段、中继客户端（真 TLS 的替身中继：出示网关证书、指纹不对什么都不发）、登记只在变了时告诉中继、在后台和断开时推来电和短信且前台连着不推、410 删令牌、忘掉 iPhone 时告诉中继、配置开关。`RUNGIC_PUSH_RELAY_E2E=1` 时多跑一个对真中继的测试：2026-12-22T12:45:15Z，中继新建了这个网关（日志 `newGateway`），来电和短信推到 APNs sandbox，APNs 回 `BadDeviceToken`，中继回 410，网关删掉了两个令牌。
+- **网关**：`gateway/tests/test_rungic_link_push.py`：加密（规范向量、篡改、附加数据、和 `cryptography` 交叉）、登记字段、中继客户端（真 TLS 的替身中继：出示网关证书、指纹不对什么都不发）、登记只在变了时告诉中继、在后台和断开时推来电和短信且前台连着不推、410 删令牌、忘掉 iPhone 时告诉中继、配置开关。`RUNGIC_PUSH_RELAY_E2E=1` 时多跑一个对真中继的测试：2026-12-22T12:45:15Z，中继新建了这个网关（日志 `newGateway`），来电和短信推到 APNs sandbox，APNs 回 `BadDeviceToken`，中继回 410，网关删掉了两个令牌。
 - **Dart**：`test/push_registration_test.dart`（每次连上都登记、没令牌或没授权不登记、前后台告诉网关、VoIP 推送后马上连并重新要列表、报给 CallKit 的列表带 `seen`），`test/capabilities_test.dart` 跟着改了 `calls` 的参数。
 - **模拟器**（iOS 27.3，Mac mini，2026-12-22，集成测试和驱动脚本不提交）：真网关（契约替身做手机）经真中继、真 APNs sandbox 推到模拟器。模拟器拿到了 APNs 和 PushKit 两种令牌。下面的时间是 push5 这一轮（UTC；push3 在 13:05–13:07Z 跑过同样的前五步，结果相同）。证据在 Mac mini `/Volumes/Data/tmp/Alice/rl-ios/evidence/push5/`（截图、设备日志、网关日志），副本在 build-host `<evidence>/rl-ios-push/push5/`。
   - 应用在后台（还连着、已告诉网关 `away`）时手机收到短信：网关推出，通知服务扩展解开，横幅显示标题“招商银行”、副标题“95555”、正文“您的验证码是 731905，5 分钟内有效。…”（13:15:25Z 推出，截图 p02-relay-banner-3）。
@@ -268,7 +268,7 @@ Android 应用 ──(rl-ctl/1)──▶ 手机网关 ──(双向 TLS)──�
 ### 13.7 检查
 
 - 中继：`swift test` 39 个（原 27 个加 12 个 FCM），其中 FCM 的测试对本机上的假 Google（假令牌端点验证 RS256 签名和声明，假 FCM 记录消息），密钥是测试时生成的 RSA 2048。
-- 网关：`tools/tests/test_rungic_link_push.py` 多三个（Android 登记的检查、中继客户端发的 Android 体、Android 设备断开时来电和短信加密推出、连着不推、410 删登记），`test_rungic_link*.py` 105 个通过。
+- 网关：`gateway/tests/test_rungic_link_push.py` 多三个（Android 登记的检查、中继客户端发的 Android 体、Android 设备断开时来电和短信加密推出、连着不推、410 删登记），`test_rungic_link*.py` 105 个通过。
 - Android：`PushTest.kt`（用 `push.py` 生成的密文核对解密、短信显示、推送来的来电在 `CallPlan` 里的每一步），`gradlew :app:testDebugUnitTest` 45 个通过。
 - Dart：`push_registration_test.dart` 多一个（Android 的登记和唤醒走 iOS 同一段代码），`android_calls_test.dart` 改为“不主动请求豁免”。
 - 模拟器：**没跑成**。2026-12-23 00:43–02:26Z 在 build-host 上用租用工具冷启动四次（API 36 google_apis x86_64 三次、API 34 一次，swiftshader、2 核），都在开机超时（600 秒一次、1800 秒三次）内没开完机；那段时间 build-host 负载 44–77（16 核），大头是别人的 `flutter_tester` 和另外几台模拟器。证据：build-host `<evidence>/rl-android-fcm-ev/20261223T022637Z-emulator-boot-failures.txt`。所以拿 FCM 令牌、唤醒、推送来的来电和短信在系统里的样子都没在模拟器上看过（未核）；`LinkMessagingService` 本身没有测试，测到的是它调的纯逻辑（解封、`PushMessages`、`CallPlan`）。
@@ -287,7 +287,7 @@ Android 应用 ──(rl-ctl/1)──▶ 手机网关 ──(双向 TLS)──�
 
 中继（relay.gateway.example，现在的部署见 §10.1）：
 
-1. build-host：`docker build -t rungic-push-relay:fcm services/rungic-push-relay`，`docker save rungic-push-relay:fcm | gzip` 传到 relay.gateway.example，`docker load`。
+1. build-host：`docker build -t rungic-push-relay:fcm relay`，`docker save rungic-push-relay:fcm | gzip` 传到 relay.gateway.example，`docker load`。
 2. 服务账号文件从 build-host 经 ssh 标准输入写到 relay.gateway.example 的 `/opt/rungic-push-relay/fcm-service-account.json`，0600，属 uid 999（容器里的 `relay`），不进镜像、仓库和日志。
 3. `docker inspect -f '{{json .HostConfig.Binds}} {{json .Config.Env}}' rungic-push-relay` 抄下现在的参数；`docker rm -f rungic-push-relay`，用同样的参数加 `-v /opt/rungic-push-relay/fcm-service-account.json:/opt/rungic-push-relay/fcm-service-account.json:ro` 和新镜像 `docker run`（文件在默认路径，不用设 `FCM_SERVICE_ACCOUNT`）。
 4. `docker logs rungic-push-relay` 里有 `FCM: project rungic-link, Android package com.rungic.link`；`docker exec rungic-push-relay ./rungic-push-relay fcm-check`（镜像的工作目录是 `/app`） 应打印 `"reason":"INVALID_ARGUMENT"`（或 `UNREGISTERED`），退出 0。`apns-check` 照旧回 `BadDeviceToken`。

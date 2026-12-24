@@ -53,7 +53,7 @@ object PushSeal {
     }
 }
 
-/** One FCM data message from the relay (services/rungic-push-relay AndroidNotifications). */
+/** One FCM data message from the relay (relay AndroidNotifications). */
 sealed interface PushMessage {
     /** A ringing call: [number] from the sealed payload, null when it could not be opened. */
     data class Call(val id: String, val number: String?) : PushMessage

@@ -21,7 +21,7 @@ import 'push_registration.dart';
 import 'sms_center.dart';
 
 /// What the person sees as the phone's name. The gateway sends its configured `name` or else
-/// `socket.gethostname()` (agent/workspace/rungic_link/gateway.py:100, in pairing and `hello`); in
+/// `socket.gethostname()` (gateway/rungic_link/gateway.py:100, in pairing and `hello`); in
 /// the phone's Linux container that is a bare hex string such as 875835dc9f84 (seen on the Mac
 /// mini 2026-12-22), which means nothing to a person. Such names, and none at all, read 我的手机.
 /// The phone's own id is shown only under 设置 › 高级.

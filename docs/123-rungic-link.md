@@ -8,10 +8,10 @@
 
 复用的现有能力（复用优先）：
 
-- 短信：`AndroidSmsBridge`（`op: sms`，见 [107](107-android-sms.md)）。
-- 通话：`CallDaemon`（抽象 socket `com.rungic.calls.v1`：`status`、`dial`、`hangup`、`answer`、`dtmf`、`audio` 双向 24 kHz PCM）与 `InCallBridge`（`com.rungic.incall.v1`），见 [63](63-call-proxy.md) 与 `agent/assistant/skills/rungic-messages-calls/calls.md`。
+- 短信：`AndroidSmsBridge`（`op: sms`，见 [107](https://github.com/kevinzhow/Rungic/blob/main/docs/107-android-sms.md)）。
+- 通话：`CallDaemon`（抽象 socket `com.rungic.calls.v1`：`status`、`dial`、`hangup`、`answer`、`dtmf`、`audio` 双向 24 kHz PCM）与 `InCallBridge`（`com.rungic.incall.v1`），见 [63](https://github.com/kevinzhow/Rungic/blob/main/docs/63-call-proxy.md) 与 `agent/assistant/skills/rungic-messages-calls/calls.md`。
 - 远程桌面：`agent/workspace/rungic-remote`（RemoteSurface Host，`127.0.0.1:3390`，账号 `rungic` 与随机密码）。
-- 网络：独立网络模式的 pasta（[116](116-own-network.md)）；G100 上的 VPN Agent 在容器内自己的一层 pasta 网络中运行，只开本机代理。
+- 网络：独立网络模式的 pasta（[116](https://github.com/kevinzhow/Rungic/blob/main/docs/116-own-network.md)）；G100 上的 VPN Agent 在容器内自己的一层 pasta 网络中运行，只开本机代理。
 
 网关 `rungic-link` 运行在 Linux 容器的桌面用户下，不需要 root；需要 root 的操作仍由安卓侧已有守护进程完成，网关只经它们已有的本地 socket 调用。
 
@@ -99,7 +99,7 @@
 
 - `sms.threads {limit?=50, before?}` → `threads: [{"address","last":{消息},"count","unread","contact"?}]`，按最后一条时间倒序；`before` 为毫秒时间戳，用于翻页。`contact` 是会话里最新一条带名字的消息的 `contact`。
 - `sms.list {address, before?, limit?=50}` → `messages: [消息]`、`truncated`。
-- **消息**：`{"id","address","text","date"(毫秒),"box":"inbox"|"sent","read","subscription"?,"contact"?}`，字段含义同 [107](107-android-sms.md) 的 `list`。`subscription` 是收到或发出这条的 SIM（安卓短信库的 `sub_id`，与 `sims` 和 `sms.send` 的 `subscription` 同一个编号）；安卓没记、或网关和 APK 早于它时不带。`contact` 是手机通讯录给这个号码的名字（107 的 `list`，安卓 PhoneLookup，每个号码一分钟内最多查一次）；没存的号码、发件人名字、或网关和 APK 早于它时不带。`sms.threads` 的 `last`、`sms.received`、`sms.sent` 里的消息也一样。
+- **消息**：`{"id","address","text","date"(毫秒),"box":"inbox"|"sent","read","subscription"?,"contact"?}`，字段含义同 [107](https://github.com/kevinzhow/Rungic/blob/main/docs/107-android-sms.md) 的 `list`。`subscription` 是收到或发出这条的 SIM（安卓短信库的 `sub_id`，与 `sims` 和 `sms.send` 的 `subscription` 同一个编号）；安卓没记、或网关和 APK 早于它时不带。`contact` 是手机通讯录给这个号码的名字（107 的 `list`，安卓 PhoneLookup，每个号码一分钟内最多查一次）；没存的号码、发件人名字、或网关和 APK 早于它时不带。`sms.threads` 的 `last`、`sms.received`、`sms.sent` 里的消息也一样。
 - `sms.read {ids}` → `{"read": n}`（2026-12-22）：把这些收到的短信在手机上标为已读（107 的 `read`），`ids` 是 `sms.list` 给的 1 到 100 个 id。电脑打开一个会话时，对其中它显示出来的未读收件调用一次。手机没写进去（旧 APK 回 `unavailable`，安卓丢掉了写入回 `failed`）就报错，电脑那边照旧算未读，不假装已读。不推送：别的电脑下次 `sms.threads` 时看到。
 - `sms.send {to, text, subscription?}` → 结果字段同 107 的 `send`（`status`、`parts`、`sentParts`、`subscription`、`submittedAt`、`delivery`）。网关**不重试**；电脑端只在用户点“发送”时调用，不提供批量发送。
 - 推送 `sms.received {message}`：新收到的短信。实现在安卓侧监听短信库变化（ContentObserver），不新增 RECEIVE_SMS，不改默认短信应用；收到时不标已读（只有 `sms.read` 标）。
@@ -117,7 +117,7 @@
 ### 5.4 远程桌面（需要 `desktop`）
 
 - `desktop.screens` → `screens: [{"id":"desktop","name":"我的桌面"}, ...]`。第一期只有 `desktop`；助理屏 `ws-N` 等 RemoteSurface 的按屏切换协议合并后再加入。
-- Android 自己的屏幕（能力 `android`，配对时不默认勾选）：`desktop.screens` 多一项 `android` 及其 `state`，`screens.state` 推送，`desktop.session`/`rl-rdp/1` 的 `{"screen":"android","profile"}`，`android.wake`，`rungic-link allow/deny`：见 [docs/124](124-android-screen.md)。
+- Android 自己的屏幕（能力 `android`，配对时不默认勾选）：`desktop.screens` 多一项 `android` 及其 `state`，`screens.state` 推送，`desktop.session`/`rl-rdp/1` 的 `{"screen":"android","profile"}`，`android.wake`，`rungic-link allow/deny`：见 [docs/124](https://github.com/kevinzhow/Rungic/blob/main/docs/124-android-screen.md)。
 - Android 屏上的输入与数据（能力 `android`，docs/124 §7）：`android.rotate`、`android.clipboard.set {text, paste?}` 与推送 `android.clipboard {text}` 只对**此刻正在看 Android 的那台电脑**（它的 `rl-rdp/1 {"screen":"android"}` 开着）有效，别的电脑回 `unavailable`；`android.files.list {path?}` 列手机共享存储的一层目录；文件的字节走 `rl-file/1`（§7a）。返回、主屏幕、最近任务、菜单、音量、电源这些键不走 rl-ctl，走 RDP 自己的按键（docs/124 §7.1）。
 - `desktop.session {screen?="desktop"}` → `{"username","password","certSha256","width","height","scalePercent"}`。网关按需执行 `rungic-remote on`（只绑 `127.0.0.1`），密码只经这条加密连接交给电脑。`certSha256` 是 RDP 服务证书指纹，电脑端交给 RemoteSurfaceKit 固定，不再询问用户。
 - `width`、`height`（像素）和 `scalePercent`（桌面缩放，300 即 3 倍）是手机屏幕此刻的尺寸与缩放，网关读得到时才给。电脑端**必须**正好按这个尺寸和缩放（RDP 的桌面尺寸与 desktop scale factor）请求画面，不得改变手机输出的尺寸或缩放：RemoteSurface Host 会把请求的尺寸和缩放直接用到手机的真实屏幕上。回复里没有这三个字段时（网关日志写明原因），任何请求都可能改动手机屏幕，电脑端不要自己猜一个尺寸。
@@ -172,7 +172,7 @@ RemoteSurface 的可选 UDP 视频在这条路上不可用，v1 只走 TCP。
 ## 9. 未决与待验
 
 - VPN 组网入站：情况 1 的 vpn0 入站与回连容器已实测；转发服务 `rungic-link-mesh` 已实现（第二片）但未实测，情况 3 待实测。G100 组网地址是否固定未核，所以电脑端只存组网名。
-- 真实去电、来电接通与通话音频只在 G100 上验证过音频接口本身（[63](63-call-proxy.md)）；`answer` 接通蜂窝来电未验收。
+- 真实去电、来电接通与通话音频只在 G100 上验证过音频接口本身（[63](https://github.com/kevinzhow/Rungic/blob/main/docs/63-call-proxy.md)）；`answer` 接通蜂窝来电未验收。
 - 手机端确认界面（2026-12-23）做在 Plasma 一侧的 Agent 应用设置里（见“手机上的配对页”）；安卓界面里还没有，手机在安卓界面时要先回到 Plasma。
 - 远程桌面看到一半，手机上的人切到别的应用、锁屏或按电源键时，画面仍会停在最后一帧，电脑端没有提示（§5.4 只在开始时检查）。要提示需要网关在 rl-rdp 期间盯着 `foreground` 并通知电脑，协议里还没有这条事件。
 - 锁屏有 PIN 等验证时，远程桌面要先在电脑键盘上输 PIN（§5.4）。让 Rungic 在锁屏之上显示（`setShowWhenLocked`）可以不解锁就看，但等于锁着的手机屏幕上谁都能用 Linux 桌面，要不要做由 Kevin 决定。
@@ -184,8 +184,8 @@ RemoteSurface 的可选 UDP 视频在这条路上不可用，v1 只走 TCP。
 
 ### 代码位置
 
-- `agent/workspace/rungic_link/`（纯 Python 标准库，手机容器的 Python 没有 `cryptography`）：`protocol.py`（帧、错误码、ALPN 与能力）、`identity.py`（§1 身份与 `peers.json`）、`pairing.py`（§4 配对与 `Confirmer` 接口）、`backends.py`（现有接口）、`events.py`（推送来源）、`gateway.py`（TLS 服务、ALPN 分派、rl-ctl/rl-audio/rl-rdp、本机控制 socket）、`cli.py`（`rungic-link` 命令）、`client.py`（参考客户端 `rungic-link-client`）。
-- 启动脚本 `agent/workspace/rungic-link`、`rungic-link-client`，用户服务 `agent/workspace/rungic-link.service`。放在 `rungic-remote` 旁边：网关驱动它，并沿用它的安装方式（`agent/workspace/CMakeLists.txt`，随 rungic-agent-screen 包装到 `/usr/bin`、`/usr/lib/rungic-link`、`/usr/lib/systemd/user`；包依赖加 `openssl`）。
+- `gateway/rungic_link/`（纯 Python 标准库，手机容器的 Python 没有 `cryptography`）：`protocol.py`（帧、错误码、ALPN 与能力）、`identity.py`（§1 身份与 `peers.json`）、`pairing.py`（§4 配对与 `Confirmer` 接口）、`backends.py`（现有接口）、`events.py`（推送来源）、`gateway.py`（TLS 服务、ALPN 分派、rl-ctl/rl-audio/rl-rdp、本机控制 socket）、`cli.py`（`rungic-link` 命令）、`client.py`（参考客户端 `rungic-link-client`）。
+- 启动脚本 `gateway/bin/rungic-link`、`rungic-link-client`，用户服务 `gateway/systemd/rungic-link.service`。放在 `rungic-remote` 旁边：网关驱动它，并沿用它的安装方式（`agent/workspace/CMakeLists.txt`，随 rungic-agent-screen 包装到 `/usr/bin`、`/usr/lib/rungic-link`、`/usr/lib/systemd/user`；包依赖加 `openssl`）。
 - 复用：设备状态读平台桥 `status`（电量、充电、网络）和设备后台 `telephony state`（信号），短信走 `AndroidSmsBridge`（`op: sms`，与 `rungic-sms` 同一条 `rungic_platform_transport` 路径），通话走语音助理的 `cellular_audio`（`/usr/lib/rungic-voice-agent`，连 CallDaemon 并核对其 uid 0；没装时电话请求回 `unavailable`），远程桌面读 `rungic-remote` 的 `host.json` 与证书。
 
 ### 运行
@@ -220,10 +220,10 @@ RemoteSurface 的可选 UDP 视频在这条路上不可用，v1 只走 TCP。
 
 ### 离线测试
 
-`tools/tests/test_rungic_link.py`：配对公式的固定向量（821944 由 printf/xxd/`openssl dgst` 独立算出）、承诺不符、锁定、能力、帧错误、短信分组与翻页、通话状态与操作映射、轮询水位、设备状态；再在 127.0.0.1 上起真实网关（TLS 1.3，openssl 生成一次性身份），用参考客户端走 info → 配对（自动确认）→ 用配对证书连 rl-ctl → device.status/sms.list，平台桥与 CallDaemon 用 `tools/contracts.py` 的契约替身；未配对证书在握手时被拒、无证书得 `not_paired`；rl-rdp 原样转发到本机回显服务，rl-audio 与替身 CallDaemon 双向转接 PCM；`rungic-link pair/peers/forget` 经控制 socket 配对、列出与断开；端口来自配置、hello 带端口。
+`gateway/tests/test_rungic_link.py`：配对公式的固定向量（821944 由 printf/xxd/`openssl dgst` 独立算出）、承诺不符、锁定、能力、帧错误、短信分组与翻页、通话状态与操作映射、轮询水位、设备状态；再在 127.0.0.1 上起真实网关（TLS 1.3，openssl 生成一次性身份），用参考客户端走 info → 配对（自动确认）→ 用配对证书连 rl-ctl → device.status/sms.list，平台桥与 CallDaemon 用 `tools/contracts.py` 的契约替身；未配对证书在握手时被拒、无证书得 `not_paired`；rl-rdp 原样转发到本机回显服务，rl-audio 与替身 CallDaemon 双向转接 PCM；`rungic-link pair/peers/forget` 经控制 socket 配对、列出与断开；端口来自配置、hello 带端口。
 
 ```sh
-.work/venv/bin/python -m pytest -q -p no:cacheprovider tools/tests/test_rungic_link.py
+.work/venv/bin/python -m pytest -q -p no:cacheprovider gateway/tests/test_rungic_link.py
 # 22 passed（约 3 秒）
 python3 tools/feature_inventory.py check --strict
 # 168 features, 0 errors; warnings: 42 device-only, 4 untested（均为既有欠账）
@@ -250,7 +250,7 @@ python3 tools/feature_inventory.py check --strict
 
 ### 局域网：pasta 转发
 
-`shared/platform/own-network.py` 把 pasta 的入站从 `-t 22` 改为 `-t 22,<端口>`，细节见 [116](116-own-network.md)。
+`shared/platform/own-network.py` 把 pasta 的入站从 `-t 22` 改为 `-t 22,<端口>`，细节见 [116](https://github.com/kevinzhow/Rungic/blob/main/docs/116-own-network.md)。
 
 - pasta 的转发在启动时固定。`host` 每次启动 pasta 前重读端口，所以改端口要等 pasta 下次启动：重启 Linux，或在 Linux 里以 root 结束 `/run/rungic-own-network/status.json` 记的 pasta（约 1 秒后按新端口重启，期间 Linux 的所有连接会断）。`status.json` 的 `linkPort` 是当前转发的端口。更新 rungic-plasma-bridges 本身也要重启 Linux 才生效：运行中的 `host` 还是旧代码。
 - 网关没开时端口也转发，连上即断；开网关不必重启。
@@ -281,7 +281,7 @@ python3 tools/feature_inventory.py check --strict
 
 ### 离线测试
 
-- `tools/tests/test_rungic_link.py`（第二片新增 10 项，共 32 项）：
+- `gateway/tests/test_rungic_link.py`（第二片新增 10 项，共 32 项）：
   - 转发方与网关的端口规则一致；注册请求的 TXT 与长名截断；
   - 对平台桥契约替身注册、定时重发、停止时注销；没有平台桥、监听回环时不注册；网关启动和停止时注册、注销；
   - 用假的 `/proc` 判断三种情况和目标地址；服务跟随 Agent 重启、端口变化、网关不在，转发进程自行退出后 30 秒再试；
@@ -291,7 +291,7 @@ python3 tools/feature_inventory.py check --strict
 - 安卓：在 build-host 上用 JDK 21 和 android-36 的 `android.jar` 编译了全部应用源码（`aapt2 link` 生成 R、`javac -source 8 -target 8`、`d8 --min-api 30`），通过。没有打 APK（缺原生库与 OCR 资源），没有装到手机。
 
 ```sh
-.work/venv/bin/python -m pytest -q -p no:cacheprovider tools/tests/test_rungic_link.py tools/tests/test_own_network.py tools/tests/test_platform_bridge_contract.py tools/tests/test_contract_checks.py
+.work/venv/bin/python -m pytest -q -p no:cacheprovider gateway/tests/test_rungic_link.py tools/tests/test_own_network.py tools/tests/test_platform_bridge_contract.py tools/tests/test_contract_checks.py
 ```
 
 ### 实机验收（第二片，未做）
@@ -307,7 +307,7 @@ python3 tools/feature_inventory.py check --strict
 
 ### 代码位置
 
-`apps/rungic_link_desktop/`（Flutter）：
+`app/`（Flutter）：
 
 - `lib/src/protocol/`：纯 Dart，以后 Windows、Linux 共用。`identity.dart`（§1，basic_utils 生成 P-256 自签名证书，id 为 DER 的 SHA-256）、`pairing.dart`（§4）、`connection.dart`（§3 与 §5：TLS 1.3、ALPN、核对手机 id、请求与回复按 id 对应、心跳、流头）、`race.dart`（§2 地址竞速）、`phone_link.dart`（配对记录、重连、跟随端口与局域网地址、`peer.forget`）、`streams.dart`（§6 通话音频、§7 本机回环端口）、`models.dart`、`store.dart`（Application Support 下的 `phones.json`）。帧是 `jsonEncode` 一个 Map、读回来用各模型的 `fromJson`。
 - `lib/src/app/`：短信、电话、远程桌面三块的逻辑（通知、接管通话声音、`remote_desktop.dart` 的屏幕尺寸与缩放）。
@@ -333,10 +333,10 @@ python3 tools/feature_inventory.py check --strict
 
 ### 离线测试
 
-`apps/rungic_link_desktop/test/`，Linux 上 `flutter test` 可跑：配对数字用网关的固定向量（821944 等）、承诺、身份 id 与 TLS 对端看到的一致、帧与模型；测试里起 TLS 假网关测请求对应、ping/pong、90 秒断开、错的手机、流头、拒绝的流、配对的成功/拒绝/不在配对界面；重连、跟随新端口、填写的地址只走它（不连局域网广告、连不上就不在线）、局域网手机跟着广告走、旧记录只留配对时的地址、设置里换地址、冒充的手机被丢弃、移除；远程桌面总是带手机的尺寸和缩放、缺了就不连接；再和真实的 Python 网关（`test/fixtures/gateway.py`，平台桥与 CallDaemon 用契约替身）配对、读设备状态和短信、经 rl-rdp/1 传 300 KB。
+`app/test/`，Linux 上 `flutter test` 可跑：配对数字用网关的固定向量（821944 等）、承诺、身份 id 与 TLS 对端看到的一致、帧与模型；测试里起 TLS 假网关测请求对应、ping/pong、90 秒断开、错的手机、流头、拒绝的流、配对的成功/拒绝/不在配对界面；重连、跟随新端口、填写的地址只走它（不连局域网广告、连不上就不在线）、局域网手机跟着广告走、旧记录只留配对时的地址、设置里换地址、冒充的手机被丢弃、移除；远程桌面总是带手机的尺寸和缩放、缺了就不连接；再和真实的 Python 网关（`test/fixtures/gateway.py`，平台桥与 CallDaemon 用契约替身）配对、读设备状态和短信、经 rl-rdp/1 传 300 KB。
 
 ```sh
-cd apps/rungic_link_desktop && flutter analyze && flutter test
+cd app && flutter analyze && flutter test
 # No issues found; 24 tests passed
 ```
 
@@ -406,7 +406,7 @@ Mac 采集（AVAudioEngine，tap）→ 主线程切成 20 ms 块 → Dart → TL
 
 ### 代码位置
 
-设计系统是共享的 Dart 包 `apps/rungic_ui`（Link 经 path 依赖引用，Rungic 助手 `apps/rungic_helper` 也要用）；下面前三项在这个包里，路径相对于包。
+设计系统是共享的 Dart 包 `packages/rungic_ui`（Link 经 path 依赖引用，Rungic 助手 `apps/rungic_helper` 也要用）；下面前三项在这个包里，路径相对于包。
 
 - `lib/src/rungic_theme.dart`：Theme.qml 的全部记号，一处：两套颜色、字号与行高、字重（400 / 500 / 600）、间距、圆角、控件高度、图标尺寸、状态（禁用透明度、按下后保留 150 ms 的 `tapShown`、焦点环宽 2 间隔 2）、动效时长与曲线，以及组件文件里的几何（开关、单选圈、通话控件等）。Link 自己加的只有三样，都在文件里注明：鼠标悬停色（在底色和按下色之间取一半；强调按钮向 `dim` 取 0.2）、侧栏宽 260、字体覆盖（只给离屏渲染用）。
 - `lib/rungic_ui.dart`、`lib/src/`：对照 QML 的组件，状态与 QML 一致（normal / pressed / disabled，加上 Mac 才有的 hover 与键盘焦点），轻点后按下色保留 150 ms：ListGroup / ListRow / ChoiceRow / ToggleRow / Toggle / RadioMark、NavItem、PrimaryButton / SecondaryButton / PillButton / IconButton / CircleButton、CallPanel / CallBar、SecretField 样式的输入框、Note、Progress、BusyRing、Wave、气泡、拨号盘。图标是 Rungic 的 33 个加上 Link 的 17 个（`tool/icons/*.svg`，`tool/make_icons.py` 生成 `icon_data.dart`），同一套 24 格、1.7 线宽。
@@ -440,7 +440,7 @@ Kevin 的会话里看不出短信是哪张卡收的，回复的卡默认是“�
 - 手机有不止一张卡时，收到的气泡在时间前写卡名（“中国移动 · 00:40”），会话列表每行的时间前也写；发出的气泡不写。只有一张卡时都不写。
 - 回复默认用这个会话里最近一条收到的短信进来的那张卡（这张卡还在手机里时），否则用手机的默认卡；自己在“用哪张卡”里选过就按选的，换会话时重来。新短信默认手机的默认卡。
 - 选卡和电话页一样是一行“用哪张卡”加 ChoiceSheet（标题“用哪张卡发”），不再是一排三个按钮。
-- 手机一侧改了 `AndroidSmsBridge`（`list` 每条加 `subscription`）和 `AndroidTelephonyBridge`（`state` 加 `sims`：subscription、slot、卡名、运营商、是否默认短信卡和默认通话卡），要装新 APK 才有；网关 `backends.py` 的 `message()`、`device_status()`。测试：`tools/tests/test_rungic_link.py`、`apps/rungic_link_desktop/test/sms_sim_test.dart`。
+- 手机一侧改了 `AndroidSmsBridge`（`list` 每条加 `subscription`）和 `AndroidTelephonyBridge`（`state` 加 `sims`：subscription、slot、卡名、运营商、是否默认短信卡和默认通话卡），要装新 APK 才有；网关 `backends.py` 的 `message()`、`device_status()`。测试：`gateway/tests/test_rungic_link.py`、`app/test/sms_sim_test.dart`。
 
 ### 短信的已读和联系人名字（2026-12-22）
 
@@ -450,7 +450,7 @@ Kevin 在 Mac 上打开会话后，列表上的未读圆点和侧栏的“31”�
 - **名字**：平台桥 `list` 每条带 `contact`（安卓 PhoneLookup，每个号码一分钟内最多查一次），网关原样转，会话另带 `contact`。电脑的发件人规则第一条本来就是通讯录名字：有名字就用名字，号码放到会话标题下面。
 - **同一套规则**：谁发的（`smsSender`）现在由 `SmsCenter.sender()` 给出，会话列表、会话标题、菜单栏小窗（`华为：验证码：175343…`）和新短信通知的标题都用它。
 - 要装到手机上的：APK（`AndroidSmsBridge` 的 `read` 和 `contact`、`ContactNames`、`SystemProvider`）和网关（`backends.py`、`gateway.py`）。只换其中一边时：新网关配旧 APK，`sms.read` 回 `unavailable`、没有名字；旧网关配新电脑，`sms.read` 回 `invalid`（未知请求），电脑同样照旧算未读并说明。
-- 测试：`tools/tests/test_sms.py`（Java 的 id 校验与名字缓存）、`tools/tests/test_rungic_link.py`（`contact` 的转发、`sms.read` 的校验与报错）、`apps/rungic_link_desktop/test/sms_list_test.dart`（打开后发哪些 id、圆点与侧栏数字、手机不肯时的说明、小窗、联系人、通知标题）。手机上实际写已读、读通讯录还没验过。
+- 测试：`tools/tests/test_sms.py`（Java 的 id 校验与名字缓存）、`gateway/tests/test_rungic_link.py`（`contact` 的转发、`sms.read` 的校验与报错）、`app/test/sms_list_test.dart`（打开后发哪些 id、圆点与侧栏数字、手机不肯时的说明、小窗、联系人、通知标题）。手机上实际写已读、读通讯录还没验过。
 
 ### 悬停闪烁（2026-12-22）
 
@@ -458,11 +458,11 @@ Kevin 在侧栏上移动鼠标时看到闪。原因不在悬停状态本身（�
 
 ### 手机的名字
 
-网关报的名字是配置里的 `name`，没配就是 `socket.gethostname()`（`agent/workspace/rungic_link/gateway.py:100`，配对时和 `hello` 里都发这个）；网关不报机型。在手机的 Linux 容器里这是一串十六进制（Mac mini 上配对记录里是 `875835dc9f84`，不是手机 id 的开头），旧版也原样显示。现在这种名字（8 到 64 位十六进制、`localhost`）和空名字都显示成“我的手机”；手机的编号和它报的原名只在 设置 › 高级 › 这台手机 里。
+网关报的名字是配置里的 `name`，没配就是 `socket.gethostname()`（`gateway/rungic_link/gateway.py:100`，配对时和 `hello` 里都发这个）；网关不报机型。在手机的 Linux 容器里这是一串十六进制（Mac mini 上配对记录里是 `875835dc9f84`，不是手机 id 的开头），旧版也原样显示。现在这种名字（8 到 64 位十六进制、`localhost`）和空名字都显示成“我的手机”；手机的编号和它报的原名只在 设置 › 高级 › 这台手机 里。
 
 ### 响应式布局（2026-12-22）
 
-Kevin：“我们的界面要响应式”。界面按**窗口宽度**分三档，不按平台（`RungicWidth`，记号 `compactBelow` 600、`expandedFrom` 960 与 Rungic 记号放在一起，`apps/rungic_ui/lib/src/rungic_theme.dart`）：
+Kevin：“我们的界面要响应式”。界面按**窗口宽度**分三档，不按平台（`RungicWidth`，记号 `compactBelow` 600、`expandedFrom` 960 与 Rungic 记号放在一起，`packages/rungic_ui/lib/src/rungic_theme.dart`）：
 
 - **宽**（≥ 960，Mac 主窗口打开时的样子）：侧栏、列表、详情三栏，和原来一样。
 - **中**（600–959，平板、窄一点的窗口）：侧栏换成一列分区按钮（`RSectionTab`：图标在上、名字在下，当前的图标垫 fill2 圆角块，短信带未读数），列表和详情并排，列表占页面的 42%（240–320）。手机离线的提示和正在进行的通话条放在页面上下。
@@ -484,7 +484,7 @@ Kevin：“edge to edge 兼容没做好”。Android 15 起，targetSdk 35 的�
 - 软键盘、远程桌面页、配对页没有问题（键盘没有重复让位，远程桌面的标题、画面和键盘条都在安全区里）。
 - 模拟器 API 34（2026-12-23）：应用没有边到边。导航栏是不透明的黑条（手势导航和三键导航都是），横屏时挖孔那一边是一条黑边，分区按钮一列停在状态栏下沿。
 
-规则只写在一处，`REdgeFrame`（`apps/rungic_ui/lib/src/nav.dart`）：有自己底色的栏（底部分区栏、中档的分区按钮一列、宽档的侧栏）把底色铺到屏幕边上，压在系统栏和挖孔下面；栏里的按钮和页面内容留在安全区里；每一块先去掉别的块已经让过的边，再 `SafeArea`，页面里不会让两次；软键盘弹起时整块在键盘上面。外壳的配对页、菜单栏小窗、主窗口和远程桌面页都放在它里面；ChoiceSheet 的底色到底边，选项在 `SafeArea(top: false)` 里。Mac 上这些边都是 0，排出来和原来一样。iPhone 走同一条规则（灵动岛下的状态栏、底部的横条）。
+规则只写在一处，`REdgeFrame`（`packages/rungic_ui/lib/src/nav.dart`）：有自己底色的栏（底部分区栏、中档的分区按钮一列、宽档的侧栏）把底色铺到屏幕边上，压在系统栏和挖孔下面；栏里的按钮和页面内容留在安全区里；每一块先去掉别的块已经让过的边，再 `SafeArea`，页面里不会让两次；软键盘弹起时整块在键盘上面。外壳的配对页、菜单栏小窗、主窗口和远程桌面页都放在它里面；ChoiceSheet 的底色到底边，选项在 `SafeArea(top: false)` 里。Mac 上这些边都是 0，排出来和原来一样。iPhone 走同一条规则（灵动岛下的状态栏、底部的横条）。
 
 系统栏的样式也只在一处：`RungicFrame` 的 `AnnotatedRegion<SystemUiOverlayStyle>`（`RungicFrame.systemBarsStyle`）——状态栏和导航栏透明，不加对比度遮罩（三键导航栏下面总是 REdgeFrame 画的记号底色，没有内容滚到它下面），图标浅色外观时深、深色外观时浅；iOS 只看 `statusBarBrightness`。
 
@@ -503,7 +503,7 @@ Kevin：“edge to edge 兼容没做好”。Android 15 起，targetSdk 35 的�
 
 ## 实现：Android 客户端（2026-12-22）
 
-同一个 Flutter 应用（`apps/rungic_link_desktop`），多一个 `android/` 原生层（Kotlin，包名 `com.rungic.link`，minSdk 29）。协议层、页面和 macOS 共用；原生层实现和 macOS 一样的通道：`rungic_link/native`（MethodChannel）、`rungic_link/microphone`（EventChannel）、`rungic_link/android`，方法名和参数照 `RungicLinkNative.swift`。手机和平板上（Android、iPhone）多一个 `audioSpeaker`（通话走扬声器还是听筒，电话页的“扬声器”开关）。
+同一个 Flutter 应用（`app`），多一个 `android/` 原生层（Kotlin，包名 `com.rungic.link`，minSdk 29）。协议层、页面和 macOS 共用；原生层实现和 macOS 一样的通道：`rungic_link/native`（MethodChannel）、`rungic_link/microphone`（EventChannel）、`rungic_link/android`，方法名和参数照 `RungicLinkNative.swift`。手机和平板上（Android、iPhone）多一个 `audioSpeaker`（通话走扬声器还是听筒，电话页的“扬声器”开关）。
 
 - **引擎与常驻**：FlutterEngine 放在 `LinkApplication` 里，Activity 只是它的窗口，关掉界面 Dart 和到手机的 TLS 连接照常。配对进行中和配对后 `LinkService` 是前台服务，常驻通知就是 Mac 菜单栏图标（标题是电量，正文是手机名、走的哪条路、网络）。为什么要前台服务：不然 Activity 退到后台后进程随时被杀，`call.state`、`sms.received` 收不到，来电和新短信也就没有通知。配对途中也要：Android 15 起没有前台服务的后台应用被断网、socket 被系统销毁（模拟器 API 36 上 `dumpsys netpolicy` 显示该 uid `blocked=APP_BACKGROUND`），人切去别的应用看数字时配对连接在 7 秒内就断了，回来只能重新发起（2026-12-22 Kevin 的 OPPO 连换四组数字就是这样）。Dart 的 `status` 在配对进行中按已配对发，通知正文是“正在配对…”；配对结束就收起。类型 `connectedDevice`（和另一台设备保持连接）；有通话在这台设备上时加 `phoneCall`，通话声音转到这台设备时再加 `microphone`，否则退到后台麦克风会被系统静音。被系统杀掉后重新拉起、开机自启，见下面“Android：系统通话与常驻”。
 - **钥匙**：`keychain` 的值用 Android Keystore 里的 AES-256-GCM 密钥加密（值的名字作附加数据），密文存在应用私有的 SharedPreferences；`allowBackup=false`，不备份、不迁移。
@@ -608,7 +608,7 @@ Kevin：“edge to edge 兼容没做好”。Android 15 起，targetSdk 35 的�
 
 ## 电脑端：iPhone（2026-12-22）
 
-同一个 Flutter 应用（`apps/rungic_link_desktop/`）加 iOS 运行器，页面和 Mac、Android 共用、按窗口宽度排（宽度类见 `lib/src/ui/shell.dart`）。**第一阶段管应用在前台时**：配对、短信、电话（来电与通话界面交给 CallKit，声音转到 iPhone）、应用活着时的通知。应用到后台后不假装还连着：连接随系统挂起断开，回到前台再连。**第二阶段**（见下面“后台：推送”和 [125](125-rungic-link-push.md)）让后台的来电和短信经推送到达：来电是 VoIP 推送、报给 CallKit 后再连网关，短信是加密的提醒推送、由通知服务扩展解开显示。只在模拟器上跑过，**没在真机上试过**。
+同一个 Flutter 应用（`app/`）加 iOS 运行器，页面和 Mac、Android 共用、按窗口宽度排（宽度类见 `lib/src/ui/shell.dart`）。**第一阶段管应用在前台时**：配对、短信、电话（来电与通话界面交给 CallKit，声音转到 iPhone）、应用活着时的通知。应用到后台后不假装还连着：连接随系统挂起断开，回到前台再连。**第二阶段**（见下面“后台：推送”和 [125](125-rungic-link-push.md)）让后台的来电和短信经推送到达：来电是 VoIP 推送、报给 CallKit 后再连网关，短信是加密的提醒推送、由通知服务扩展解开显示。只在模拟器上跑过，**没在真机上试过**。
 
 ### 代码位置
 
@@ -638,7 +638,7 @@ Kevin：“edge to edge 兼容没做好”。Android 15 起，targetSdk 35 的�
 
 ### 远程桌面与 Android 画面
 
-RemoteSurfaceKit 的 RDP 引擎有了 iOS 版本（Myoland/RemoteSurface 的分支 `alice/remote-surface-ios`，`pubspec.yaml` 固定到它的提交）。手机的桌面和 Android 画面（[124](124-android-screen.md)）在 iPhone 上和别的客户端走同一条路：`desktop.session`、`rl-rdp/1` 上的本机端口、RemoteSurfaceKit 的会话与画面。
+RemoteSurfaceKit 的 RDP 引擎有了 iOS 版本（Myoland/RemoteSurface 的分支 `alice/remote-surface-ios`，`pubspec.yaml` 固定到它的提交）。手机的桌面和 Android 画面（[124](https://github.com/kevinzhow/Rungic/blob/main/docs/124-android-screen.md)）在 iPhone 上和别的客户端走同一条路：`desktop.session`、`rl-rdp/1` 上的本机端口、RemoteSurfaceKit 的会话与画面。
 
 - **引擎怎么进应用**：RemoteSurface 的 `native/build-ios.sh` 在 Apple Silicon 的 Mac 上把 FreeRDP 3.31（静态，H.264）、FFmpeg 7.1.5（只有 H.264 解码）、OpenSSL、Opus、共用的 Swift 库和 bridge 编成两片（真机 arm64、模拟器 arm64），每个库包成一个 xcframework，`runtime-frameworks.txt` 列出它们（现在 9 个）。`RUNGIC_RDP_NATIVE` 指到那个目录（`native/ios/xcframeworks`），Xcode 的构建阶段 `ios/embed-rdp-engine.sh` 把当前 SDK 的那一片复制进 `Runner.app/Frameworks` 并用应用的身份签名；Dart 运行时从 `Frameworks/rdpbridge.framework/rdpbridge` 打开引擎，Runner 不链接它。没设 `RUNGIC_RDP_NATIVE` 时应用照常构建，打开桌面时页面说“远程桌面引擎没有打包进这个应用”。
 - **构建**：`tool/build-ios.sh simulator` 出模拟器应用；`tool/build-ios.sh archive <构建号> <目录>` 出签名的归档和 App Store Connect 包（自动签名，要图形会话里解锁的钥匙串，不上传）。两者都核对引擎的每个 framework 在应用里且不是空文件。
@@ -657,7 +657,7 @@ RemoteSurfaceKit 的 RDP 引擎有了 iOS 版本（Myoland/RemoteSurface 的分�
 
 ### 检查
 
-`test/capabilities_test.dart`（iPhone 的能力；来电走 CallKit 不发通知，CallKit 的接听、按键、挂断到手机；Mac 上照旧是通知）；`test/push_registration_test.dart`（第二阶段：连上就登记、没有令牌或授权不登记、前后台、VoIP 推送后马上连）；网关一侧 `tools/tests/test_rungic_link_push.py`。模拟器上的整段（真网关 + 契约替身，配对、短信、来电报给 CallKit、经 `rl-audio/1` 的声音、远程桌面页）是不提交的集成测试，证据在 Mac mini `/Volumes/Data/tmp/Alice/rl-ios/evidence/run12/`；第二阶段经真中继和 APNs sandbox 推到模拟器的证据在 `evidence/push3/`，结果见 125 §11。
+`test/capabilities_test.dart`（iPhone 的能力；来电走 CallKit 不发通知，CallKit 的接听、按键、挂断到手机；Mac 上照旧是通知）；`test/push_registration_test.dart`（第二阶段：连上就登记、没有令牌或授权不登记、前后台、VoIP 推送后马上连）；网关一侧 `gateway/tests/test_rungic_link_push.py`。模拟器上的整段（真网关 + 契约替身，配对、短信、来电报给 CallKit、经 `rl-audio/1` 的声音、远程桌面页）是不提交的集成测试，证据在 Mac mini `/Volumes/Data/tmp/Alice/rl-ios/evidence/run12/`；第二阶段经真中继和 APNs sandbox 推到模拟器的证据在 `evidence/push3/`，结果见 125 §11。
 
 远程桌面和 Android 画面（2026-12-22，iOS 27.3 模拟器 iPhone 17，Mac mini，对真实 G100 的网关 `198.51.100.26:47390`，经 VPN）：按地址配对（两边都是 348 419），打开“手机的桌面”有画面，经“键盘”条输入的文字到了手机（设置的搜索框里出现 `abc`、`rungic`），直接点按点中了搜索框里的清除按钮，两指拖动把列表滚下去又滚回来；切到“Android”有画面和按键条，单指拖动滚动手机上的列表。画面走共享合成器，解码器在模拟器上是 VideoToolbox 的软件解码。同样是不提交的集成测试（一个从文件读命令的小循环），证据在 build-host `<evidence>/rs-ios/evidence/rl/`（`run1-pairing`、`run3-desktop`、`run4`）。两点要知道：模拟器上通知权限的提示框答不了，它先于 Flutter 的第一帧出现时应用整屏空白，所以取证的构建没有请求通知权限（一行，未提交）；调试构建里点“键盘”条会触发 Charcoal 提示气泡的断言并盖上红色错误页（发行构建没有这些断言，没有在发行构建上看过）。`test/responsive_test.dart` 覆盖 iPhone 上桌面页不清空窗口底色。
 
@@ -684,7 +684,7 @@ Kevin（12-22）：手机上要有配对页面，不能再靠人在终端里跑 
 
 ### 链路（复用，不另起协议）
 
-QML → `AgentClient.request("Link…")`（应用已有的 D-Bus 客户端）→ 语音服务 `Service.link_call`（`rungic_voice_agent.py`：`LinkPeers`、`LinkOpen`、`LinkAnswer`、`LinkClose`、`LinkForget`、`LinkGrant`；事件经已有的 `Event` 信号，`type: link-pairing`）→ `agent/workspace/rungic_link/pairing_page.py` → 网关控制 socket 上已有的 `status`、`peers`、`pair`、`confirm`、`forget`、`grant`（`cli.Control`，与命令行同一个客户端）→ 网关的 `ControlConfirmer`、配对占用（`pairing_claim/release`）、锁定计数照旧。
+QML → `AgentClient.request("Link…")`（应用已有的 D-Bus 客户端）→ 语音服务 `Service.link_call`（`rungic_voice_agent.py`：`LinkPeers`、`LinkOpen`、`LinkAnswer`、`LinkClose`、`LinkForget`、`LinkGrant`；事件经已有的 `Event` 信号，`type: link-pairing`）→ `gateway/rungic_link/pairing_page.py` → 网关控制 socket 上已有的 `status`、`peers`、`pair`、`confirm`、`forget`、`grant`（`cli.Control`，与命令行同一个客户端）→ 网关的 `ControlConfirmer`、配对占用（`pairing_claim/release`）、锁定计数照旧。
 
 - 语音服务从 `/usr/lib/rungic-link`（rungic-agent-screen 包装的）载入 `rungic_link.pairing_page`；没装时页面说“没有安装 Rungic Link”，装的是没有这个模块的旧包时说“需要更新”。没有给 rungic-voice-agent 加包依赖。
 - 协议改动（都向后兼容）：控制事件 `failed` 多一个 `reason`（`rejected` 手机点了不一致、`timeout`、`left` 电脑取消或断开、`superseded`；`pairing.ENDINGS`，`Confirmer.finished(request, paired, reason)`），命令行不看它；控制 socket 的 `peers` 每项多 `online`。`not_pairing` 的英文 message 改成 “the phone's pairing page is not open”。
@@ -697,9 +697,9 @@ QML → `AgentClient.request("Link…")`（应用已有的 D-Bus 客户端）→
 ### 离线测试
 
 - `tools/tests/test_link_pair_page.py`（应用真实 QML，替身只有 AgentClient）：设置页那一行和台数、等待页内容、请求页的数字与默认勾选、“一致”只发勾着的能力、配上后的说明、“不一致”/超时/电脑离开/被顶替/`gone`、别人占着配对与网关停了、离开页面和点进电脑页时收起配对、电脑页开关能力（被拒时回到实际状态）与移除（先确认，取消不发）。`python3 tools/tests/test_link_pair_page.py shots`（设 `RL_SHOTS`、`RL_FONTS`）按 360×800×3 渲染 11 个状态的浅色、深色。
-- `tools/tests/test_rungic_link.py`：页面经真实网关（TLS、控制 socket）打开服务（替身 systemctl 启动网关）并配对、能力取舍、`online`、离开后 `pairing:false`；`failed` 的三种 `reason`；命令行占着时页面得到 `busy`、网关停了页面收到 `closed`；服务起不来时说原因且不会一直等；列表、`grant`、`forget`；名字规则与 Dart 的一致；只在独立网络时给 IPv4 地址。
+- `gateway/tests/test_rungic_link.py`：页面经真实网关（TLS、控制 socket）打开服务（替身 systemctl 启动网关）并配对、能力取舍、`online`、离开后 `pairing:false`；`failed` 的三种 `reason`；命令行占着时页面得到 `busy`、网关停了页面收到 `closed`；服务起不来时说原因且不会一直等；列表、`grant`、`forget`；名字规则与 Dart 的一致；只在独立网络时给 IPv4 地址。
 - `tools/tests/test_voice_agent_service.py`：`Link*` 的分派、没装/旧包、失败以 `{"error": …}` 回到页面。
-- `apps/rungic_link_desktop/test/pair_page_test.dart`：`not_pairing` 的说法不含“连接电脑”，配对页提示。
+- `app/test/pair_page_test.dart`：`not_pairing` 的说法不含“连接电脑”，配对页提示。
 
 ### 实机（未做）
 
@@ -707,7 +707,7 @@ QML → `AgentClient.request("Link…")`（应用已有的 D-Bus 客户端）→
 
 ## 电脑端：几台手机（2026-12-23）
 
-Kevin 12-23（卡片 91ba8b6a）：电脑上要有手机菜单，现在就做；配对页照旧只在手机上有。界面照 12-22 的样稿（`apps/rungic_link_desktop/test/mock_pair/`）。Kevin 12-23 00:27Z：没有必要的平台差异不做，必要的先经他同意；手机菜单在 macOS、Android、iOS 是同一个交互和样式，只随窗口宽度变布局。
+Kevin 12-23（卡片 91ba8b6a）：电脑上要有手机菜单，现在就做；配对页照旧只在手机上有。界面照 12-22 的样稿（`app/test/mock_pair/`）。Kevin 12-23 00:27Z：没有必要的平台差异不做，必要的先经他同意；手机菜单在 macOS、Android、iOS 是同一个交互和样式，只随窗口宽度变布局。
 
 ### 决定：几台同时连着
 

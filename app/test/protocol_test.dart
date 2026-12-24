@@ -17,7 +17,7 @@ void main() {
   group('pairing code (§4 step 5)', () {
     // covers: desktop.rungic-link-mac/E1
     test('matches the gateway on its fixed vectors', () {
-      // The same vectors as tools/tests/test_rungic_link.py; 821944 was computed independently
+      // The same vectors as gateway/tests/test_rungic_link.py; 821944 was computed independently
       // there with printf, xxd and openssl dgst.
       final phone = sha256.convert(utf8.encode('phone')).bytes;
       final mac = sha256.convert(utf8.encode('mac')).bytes;
