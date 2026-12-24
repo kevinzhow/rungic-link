@@ -20,8 +20,12 @@ ALPNS = (ALPN_PAIR, ALPN_CTL, ALPN_AUDIO, ALPN_RDP, ALPN_FILE)   # rl-media/1 is
 GRANTS = ('sms', 'calls', 'desktop', 'android')       # 'photos' with rl-media/1 in phase 2
 # Offered when pairing but not ticked by default: Android's own screen shows every app's data (docs/124 D4).
 OPT_IN = ('android',)
-STREAM_GRANT = {ALPN_AUDIO: 'calls', ALPN_RDP: 'desktop', ALPN_FILE: 'android'}
-OP_GRANT = {'sms.': 'sms', 'call.': 'calls', 'desktop.': 'desktop', 'android.': 'android'}
+# The grants of which a computer needs one for a stream or an op. The remote desktop (rl-rdp/1, desktop.*)
+# shows two screens: the Linux desktop with `desktop`, Android's own with `android` (docs/124 §3), each
+# alone; which screen a request is for is checked where it is named (SCREEN_GRANT).
+STREAM_GRANT = {ALPN_AUDIO: ('calls',), ALPN_RDP: ('desktop', 'android'), ALPN_FILE: ('android',)}
+OP_GRANT = {'sms.': ('sms',), 'call.': ('calls',), 'desktop.': ('desktop', 'android'), 'android.': ('android',)}
+SCREEN_GRANT = {'desktop': 'desktop', 'android': 'android'}
 
 CODES = frozenset(('invalid', 'not_paired', 'not_granted', 'unavailable', 'busy', 'failed', 'not_found',
                    'emergency', 'not_pairing', 'bad_commit', 'rejected'))
@@ -46,9 +50,18 @@ class FramingError(Exception):
         self.fatal = fatal
 
 
-def grant_for(op):
-    """The grant an op needs, or None (device.*, ping, peer.forget need only a paired computer)."""
-    return next((grant for prefix, grant in OP_GRANT.items() if op.startswith(prefix)), None)
+def grants_for(op):
+    """The grants of which an op needs one, or () (device.*, ping, peer.forget need only a paired computer)."""
+    return next((grants for prefix, grants in OP_GRANT.items() if op.startswith(prefix)), ())
+
+
+def allowed(needed, grants):
+    """Whether a computer with `grants` may use what needs one of `needed` (nothing needed: yes)."""
+    return not needed or any(grant in grants for grant in needed)
+
+
+def not_granted(needed):
+    return LinkError('not_granted', f'{" or ".join(needed)} is not allowed for this computer')
 
 
 def encode(obj):

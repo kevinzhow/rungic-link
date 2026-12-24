@@ -11,6 +11,7 @@ SMS every 3 s with a since-watermark, calls every 1 s, device status every 10 s 
 poller by implementing EventSource.run(); nothing else changes.
 """
 import asyncio
+import time
 import logging
 from collections import OrderedDict
 
@@ -38,13 +39,28 @@ class Poller(EventSource):
     def poll(self):
         raise NotImplementedError
 
+    @staticmethod
+    def failure(e):
+        """A failed poll for the log: the exception's class and a LinkError's code, never its message
+        (the SMS bridge's messages are its own text, not known to be free of what it was given)."""
+        code = getattr(e, 'code', None)
+        return f'{e.__class__.__name__} {code}' if code else e.__class__.__name__
+
     async def run(self, emit):
         self.reset()
+        failing = None                       # since when polls fail (monotonic), None while they work
         while True:
             try:
                 events = await asyncio.to_thread(self.poll)
-            except Exception as e:           # a backend away for a while: keep polling, quietly
-                log.debug('%s: %s', type(self).__name__, e.__class__.__name__)
+                if failing is not None:
+                    log.info('%s: works again after %.0f s', type(self).__name__, time.monotonic() - failing)
+                    failing = None
+            except Exception as e:           # a backend away for a while: keep polling; logged once
+                if failing is None:
+                    failing = time.monotonic()
+                    log.warning('%s: failing: %s', type(self).__name__, self.failure(e))
+                else:
+                    log.debug('%s: %s', type(self).__name__, self.failure(e))
                 events = []
             for event in events:
                 emit(event)
@@ -102,6 +118,12 @@ class CallPoller(Poller):
     def poll(self):
         _, events = self.calls.status()
         return events
+
+    @staticmethod
+    def failure(e):
+        """The call backend's messages are CallDaemon's reasons and exception classes, never numbers."""
+        code = getattr(e, 'code', None)
+        return f'{code} ({e.message})' if code else e.__class__.__name__
 
 
 class DevicePoller(Poller):

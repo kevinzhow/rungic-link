@@ -4,7 +4,8 @@
   rl-pair/1   info and pairing (pairing.py); no client certificate
   rl-ctl/1    requests, responses and events (§5), for a paired computer
   rl-audio/1  one call's PCM, bridged to CallDaemon's `audio` (§6), with the `calls` grant
-  rl-rdp/1    RDP bytes to the RemoteSurface Host on 127.0.0.1:3390 (§7), with the `desktop` grant
+  rl-rdp/1    RDP bytes to the RemoteSurface Host on 127.0.0.1:3390 (§7), with the `desktop` grant, or to
+              Android's own screen's Host (docs/124) with the `android` grant
   rl-file/1   one file into or out of the phone's shared storage (§7a), with the `android` grant
 
 The TLS context asks for a client certificate optionally and trusts exactly the paired computers'
@@ -20,6 +21,11 @@ command: pairing mode with its Confirmer, the peer list, a computer's grants, fo
 An iPhone that registered for push is pushed to through the relay while it is away (push.py,
 docs/125): the call and SMS sources then run with no computer connected.
 
+网关模式 (docs/123 §10): with RUNGIC_PHONE_LINK set (only Rungic's `rungic-gateway serve` on another host
+sets it), phone_link.py adds rl-phone-pair/1, rl-phone/1 and rl-phone-data/1 for the phone that dials out
+to this gateway, and phoneLink to hello and device.status. Without it this module neither imports
+phone_link nor offers those ALPNs: the gateway on the phone is as before.
+
 Logs carry operations and computer names, never message text, numbers' content beyond actions.log,
 call audio, the RDP password or push tokens and keys; actions.log (§8) records sms.send and call.dial with time, computer and
 number, and pairing, forgetting and remote-desktop sessions.
@@ -29,6 +35,7 @@ import fcntl
 import json
 import logging
 import os
+import shutil
 import signal
 import socket
 import ssl
@@ -45,8 +52,8 @@ from .events import CallPoller, DevicePoller, ScreenWatcher, SmsPoller
 from .identity import PeerStore, Paths, cert_id, ensure_identity, private_dir
 from .push import RELAYED, Pusher, check_registration, relay_settings
 from .protocol import (ALPN_AUDIO, ALPN_CTL, ALPN_FILE, ALPN_PAIR, ALPN_RDP, ALPNS, AUDIO_FORMAT, GRANTS, MAX_LINE, PORT,
-                       STREAM_GRANT, FramingError, LinkError, check_request, encode, error, error_line,
-                       grant_for, ok, read_frame)
+                       SCREEN_GRANT, STREAM_GRANT, FramingError, LinkError, allowed, check_request, encode, error,
+                       error_line, grants_for, not_granted, ok, read_frame)
 
 log = logging.getLogger('rungic-link')
 MODE_FILE = '/var/lib/rungic-host/network-mode'     # shared/platform/own-network.py
@@ -96,15 +103,19 @@ class Writer:
 
 class Gateway:
     def __init__(self, paths=None, backends=None, *, name=None, host=None, port=PORT, rdp=RDP_TARGET,
-                 android_rdp=ANDROID_HOST, sources=None, pair_timeout=pairing.TIMEOUT_S, ping_after=30.0, dead_after=90.0,
-                 handshake_timeout=15.0, control=True, advertiser=None, push=None, push_client=None):
+                 android_rdp=None, sources=None, pair_timeout=pairing.TIMEOUT_S, ping_after=30.0, dead_after=90.0,
+                 handshake_timeout=15.0, control=True, advertiser=None, push=None, push_client=None, offered=GRANTS,
+                 phone_link=None):
         self.paths = paths or Paths.from_env()
+        self.offered = tuple(offered)    # what a pairing offers (offered_grants)
         self.backends = backends or Backends()
         self.identity = ensure_identity(self.paths.identity)
         self.store = PeerStore(self.paths.peers)
         self.name = name or socket.gethostname()
         self.host = host or default_listen()
-        self.port, self.rdp, self.android_rdp = port, rdp, android_rdp
+        # Android's screen Host: its own port in 网关模式 (DesktopBackend.android_host), else 3391
+        self.port, self.rdp = port, rdp
+        self.android_rdp = android_rdp or getattr(self.backends.desktop, 'android_host', ANDROID_HOST)
         self.pair_timeout, self.ping_after, self.dead_after = pair_timeout, ping_after, dead_after
         self.handshake_timeout, self.with_control = handshake_timeout, control
         self.lockout = pairing.Lockout()
@@ -125,10 +136,15 @@ class Gateway:
         self.advertiser = advertiser or Advertiser()          # NSD through the app (§2, discovery.py)
         self._context = self._trust = None
         self.server = self.control_server = None
+        # 网关模式 only: phone_link(gateway) makes the PhoneLink (from_settings, when RUNGIC_PHONE_LINK is set)
+        self.phone = phone_link(self) if phone_link is not None else None
 
     # ---- TLS ---------------------------------------------------------------------------------
     def ssl_context(self):
         trust, bundle = self.store.trust()
+        if self.phone is not None:
+            phone_trust, phone_der = self.phone.trust()
+            trust, bundle = trust + phone_trust, bundle + phone_der
         if self._context is None or trust != self._trust:
             context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             context.minimum_version = ssl.TLSVersion.TLSv1_3
@@ -136,7 +152,7 @@ class Gateway:
             context.verify_mode = ssl.CERT_OPTIONAL
             if bundle:
                 context.load_verify_locations(cadata=bundle)
-            context.set_alpn_protocols(list(ALPNS))
+            context.set_alpn_protocols(list(ALPNS) + (list(self.phone.alpns) if self.phone is not None else []))
             self._context, self._trust = context, trust
         return self._context
 
@@ -146,6 +162,8 @@ class Gateway:
         self.port = self.server.sockets[0].getsockname()[1]
         if self.with_control:
             await self.start_control()
+        if self.phone is not None:
+            await self.phone.start()
         log.info('listening on %s:%d as %s (%s)', self.host, self.port, self.name, self.identity.id[:16])
         self.advertiser.start(self.name, self.port, self.phone_id, self.host)
         self.refresh_sources()
@@ -153,6 +171,8 @@ class Gateway:
     async def close(self):
         self.closing = True              # connections closing below must not restart the sources
         await self.advertiser.stop()
+        if self.phone is not None:
+            await self.phone.close()
         for task in self.source_tasks.values():
             task.cancel()
         self.source_tasks = {}
@@ -188,6 +208,9 @@ class Gateway:
             if alpn == ALPN_PAIR:
                 await pairing.serve(self, reader, write, source)
                 return
+            if self.phone is not None and alpn in self.phone.alpns:
+                await self.phone.serve(alpn, reader, writer, write, der, source)
+                return
             if alpn not in (ALPN_CTL, ALPN_AUDIO, ALPN_RDP, ALPN_FILE):
                 await write(error_line('invalid', 'no supported ALPN protocol'))
                 return
@@ -196,9 +219,9 @@ class Gateway:
                 await write(error_line('not_paired', 'this computer is not paired'))
                 return
             peer_id = peer['id']
-            grant = STREAM_GRANT.get(alpn)
-            if grant and grant not in peer['grants']:
-                await write(error_line('not_granted', f'{grant} is not allowed for this computer'))
+            needed = STREAM_GRANT.get(alpn, ())
+            if not allowed(needed, peer['grants']):
+                await write(error_line('not_granted', not_granted(needed).message))
                 return
             self.store.touch(peer_id, source)
             self.by_peer.setdefault(peer_id, set()).add(write)
@@ -238,6 +261,19 @@ class Gateway:
     def pairing_release(self, claim):
         if self._pairing is claim:           # not the newer attempt's claim, after a supersede
             self._pairing = None
+
+    def pair_confirmer(self):
+        """Who shows a new pairing's digits on the phone: whoever holds pairing mode on the control socket
+        (the phone's pairing page, `rungic-link pair`) while it is open. In 网关模式 (docs/123 §10) the
+        phone's helper whenever it is connected, pairing mode on the control socket first."""
+        if self.confirmer is not None:
+            return self.confirmer
+        if self.phone is not None:
+            return self.phone.pair_confirmer()
+        raise LinkError('not_pairing', "the phone's pairing page is not open")
+
+    def pairing_open(self):
+        return self.confirmer is not None or (self.phone is not None and self.phone.pairing_open())
 
     def paired(self, der, name, platform, grants):
         peer = self.store.add(der, name, platform, grants)
@@ -288,6 +324,10 @@ class Gateway:
         fd = os.open(self.paths.actions, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
         with os.fdopen(fd, 'a') as stream:
             stream.write(line + '\n')
+
+    def phone_link_field(self):
+        """phoneLink of hello and device.status (docs/123 §10): only in 网关模式."""
+        return {'phoneLink': self.phone.status()} if self.phone is not None else {}
 
     # ---- events ------------------------------------------------------------------------------
     def attach(self, session):
@@ -367,43 +407,63 @@ class Gateway:
         if any(frame.get(k, v) != v for k, v in AUDIO_FORMAT.items()):
             await write(error_line('invalid', 'only s16le, 24000 Hz, 1 channel'))
             return
+        log.info('rl-audio for call %s: opening', call[:8])
         try:
             sock = await asyncio.to_thread(self.backends.calls.open_audio, call)
         except LinkError as e:
+            log.warning('rl-audio for call %s refused: %s (%s)', call[:8], e.code, e.message)
             await write(error_line(e.code, e.message))
             return
         try:
-            phone_reader, phone_writer = await asyncio.open_unix_connection(sock=sock)
-        except BaseException:
+            phone_reader, phone_writer = await asyncio.open_connection(sock=sock)   # unix (root) or TCP (token)
+        except BaseException as e:
+            log.warning('rl-audio for call %s failed: %s', call[:8], e.__class__.__name__)
             sock.close()
             raise
         await write({'ok': True, **AUDIO_FORMAT})
+        log.info('rl-audio for call %s: open', call[:8])
         stats = AudioStats(call, write.writer, phone_writer)
         self.audio.add(stats)
         reporter = asyncio.ensure_future(stats.report(self.audio_log_every))
+        ended = 'cancelled'
         try:
-            await relay(reader, write.writer, phone_reader, phone_writer, counts=stats.counts)
+            how = await relay(reader, write.writer, phone_reader, phone_writer, counts=stats.counts)
+            who, _, failure = how.partition(': ')
+            ended = ('by the computer' if who == 'a' else 'by the phone') + (f' ({failure})' if failure else '')
+        except Exception as e:
+            ended = f'with {e.__class__.__name__}'
+            raise
         finally:
             reporter.cancel()
             self.audio.discard(stats)
-            log.info('rl-audio ended: %s', json.dumps(stats.snapshot()))
+            log.info('rl-audio for call %s ended %s: %s', call[:8], ended, json.dumps(stats.snapshot()))
+
+    def screen_refused(self, screen, peer):
+        """Why `peer` may not have `screen` (a LinkError), or None: each screen needs its own grant, the
+        Linux desktop also a gateway that has one (offered_grants: rungic-remote installed)."""
+        if screen not in SCREEN_GRANT:
+            return LinkError('not_found', 'only the screens "desktop" and "android"')
+        if peer is None or SCREEN_GRANT[screen] not in peer['grants']:
+            return not_granted((SCREEN_GRANT[screen],))
+        if screen == 'desktop' and 'desktop' not in self.offered:
+            return LinkError('not_found', 'this gateway has no Linux desktop (rungic-remote is not installed)')
+        return None
 
     async def serve_rdp(self, reader, write, peer_id=None):
-        """§7: the header, a connection to the Host, then bytes both ways. `{"screen":"android"}`
-        (docs/124) needs the `android` grant; a scrcpy server is started for each such stream (the
-        header's `profile`, lan or mesh) and the stream goes to the Android screen's Host."""
+        """§7: the header, a connection to the Host, then bytes both ways. `{"screen":"desktop"}` needs
+        the `desktop` grant, `{"screen":"android"}` (docs/124) the `android` grant; a scrcpy server is
+        started for each Android stream (the header's `profile`, lan or mesh) and the stream goes to the
+        Android screen's Host."""
         frame = await self.header(reader, write)
         if frame is None:
             return
         screen = frame.get('screen', 'desktop')
-        if screen not in ('desktop', 'android'):
-            await write(error_line('not_found', 'only the screens "desktop" and "android"'))
+        peer = self.store.get(peer_id) if peer_id else None
+        refused = self.screen_refused(screen, peer)
+        if refused is not None:
+            await write(error_line(refused.code, refused.message))
             return
         if screen == 'android':
-            peer = self.store.get(peer_id) if peer_id else None
-            if peer is None or 'android' not in peer['grants']:
-                await write(error_line('not_granted', 'android is not allowed for this computer'))
-                return
             try:
                 await asyncio.to_thread(self.backends.desktop.start_android, frame.get('profile', 'lan'))
             except LinkError as e:
@@ -473,7 +533,7 @@ class Gateway:
 
     async def push_file(self, reader, write, sock, size, target):
         try:
-            phone_reader, phone_writer = await asyncio.open_unix_connection(sock=sock)
+            phone_reader, phone_writer = await asyncio.open_connection(sock=sock)   # unix (root) or TCP (token)
         except BaseException:
             sock.close()
             raise
@@ -506,7 +566,7 @@ class Gateway:
 
     async def pull_file(self, write, sock, header):
         try:
-            phone_reader, phone_writer = await asyncio.open_unix_connection(sock=sock)
+            phone_reader, phone_writer = await asyncio.open_connection(sock=sock)   # unix (root) or TCP (token)
         except BaseException:
             sock.close()
             raise
@@ -587,6 +647,8 @@ class Gateway:
                         if not confirmer.answer(frame.get('request'), frame.get('accept') is True, frame.get('grants')):
                             # Answered too late: that computer left, timed out or started again.
                             await write({'event': 'gone', 'request': frame.get('request')})
+                    elif self.phone is not None and op in self.phone.control_ops:
+                        await self.phone.control_op(request_id, op, frame, write)
                     else:
                         raise LinkError('invalid', f'unknown control op {op!r}')
                 except LinkError as e:
@@ -598,6 +660,8 @@ class Gateway:
                 if self.confirmer is confirmer:
                     self.confirmer = None
                 confirmer.close()
+            if self.phone is not None:
+                self.phone.control_closed(write)
             write.close()
 
 
@@ -687,7 +751,8 @@ async def report_relay(name, counts, every):
 
 async def relay(a_reader, a_writer, b_reader, b_writer, chunk=65536, counts=None):
     """Bytes both ways until either side ends; then both close. With [counts], the bytes passed a → b
-    add to counts['up'], b → a to counts['down']."""
+    add to counts['up'], b → a to counts['down']. Returns how it ended: 'a' or 'b' (the side whose
+    reading ended first), with the exception's class name when that was an error."""
     async def pipe(source, target, key):
         while True:
             data = await source.read(chunk)
@@ -699,7 +764,11 @@ async def relay(a_reader, a_writer, b_reader, b_writer, chunk=65536, counts=None
             await target.drain()
     tasks = [asyncio.ensure_future(pipe(a_reader, b_writer, 'up')), asyncio.ensure_future(pipe(b_reader, a_writer, 'down'))]
     try:
-        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        first = tasks[0] if tasks[0] in done else tasks[1]
+        failure = None if first.cancelled() else first.exception()
+        side = 'a' if first is tasks[0] else 'b'
+        return side if failure is None else f'{side}: {failure.__class__.__name__}'
     finally:
         for task in tasks:
             task.cancel()
@@ -800,7 +869,7 @@ class CtlSession:
         except LinkError:
             device = {}
         await self.write({'event': 'hello', 'v': 1, 'name': self.gateway.name, 'port': self.gateway.port,
-                          'grants': peer['grants'], 'device': device})
+                          'grants': peer['grants'], 'device': device, **self.gateway.phone_link_field()})
         self.gateway.attach(self)
         heartbeat = asyncio.ensure_future(self.heartbeat())
         try:
@@ -879,14 +948,16 @@ class CtlSession:
             handler = self.handlers.get(op)
             if handler is None:
                 raise LinkError('invalid', f'unknown op {op!r}')
-            grant = grant_for(op)
-            if grant and grant not in peer['grants']:
-                raise LinkError('not_granted', f'{grant} is not allowed for this computer')
+            needed = grants_for(op)
+            if not allowed(needed, peer['grants']):
+                raise not_granted(needed)
             result = await handler(frame, peer)
             await self.write(ok(request_id, **result))
             if op == 'peer.forget':        # answered first, then the connections are cut
                 self.gateway.forget(self.peer_id, by='computer')
         except LinkError as e:
+            if op.startswith("call."):      # a call op's message never carries its number
+                log.info('%s refused: %s (%s)', op, e.code, e.message)
             await self.write(error(request_id, e.code, e.message, e.reason))
         except (ConnectionError, OSError):
             raise
@@ -919,7 +990,7 @@ class CtlSession:
             self.gateway.broadcast(event)
 
     async def device_status(self, frame, peer):
-        return await asyncio.to_thread(self.gateway.backends.device.status)
+        return {**await asyncio.to_thread(self.gateway.backends.device.status), **self.gateway.phone_link_field()}
 
     async def sms_threads(self, frame, peer):
         limit = self.integer(frame, 'limit', 50, 1, 100)
@@ -980,14 +1051,18 @@ class CtlSession:
         raise LinkError('unavailable', 'muting is not available from Linux yet')
 
     async def desktop_screens(self, frame, peer):
-        return await asyncio.to_thread(self.gateway.backends.desktop.screens, peer['grants'])
+        """The screens this computer may open: the Linux desktop with `desktop` on a gateway that has
+        one, Android's own with `android` (docs/124 §3)."""
+        return await asyncio.to_thread(self.gateway.backends.desktop.screens, peer['grants'],
+                                       'desktop' in self.gateway.offered)
 
     async def desktop_session(self, frame, peer):
         screen = frame.get('screen', 'desktop')
         if not isinstance(screen, str):
             raise LinkError('invalid', 'screen must be a string')
-        if screen == 'android' and 'android' not in peer['grants']:
-            raise LinkError('not_granted', 'android is not allowed for this computer')
+        refused = self.gateway.screen_refused(screen, peer)
+        if refused is not None:
+            raise refused
         profile = frame.get('profile', 'lan')
         if not isinstance(profile, str):
             raise LinkError('invalid', 'profile must be a string')
@@ -1091,6 +1166,12 @@ def config_port(config):
     return port
 
 
+def offered_grants(which=shutil.which):
+    """What a pairing offers (§4): every grant, but `desktop` only where rungic-remote is installed. A
+    gateway on another host (网关模式, docs/123 §10) has no phone desktop to give."""
+    return tuple(g for g in GRANTS if g != 'desktop' or which('rungic-remote'))
+
+
 def from_settings(paths, name=None, host=None, port=None, **kwargs):
     """A Gateway configured by ~/.config/rungic-link/config.json (name, listen, port: default 47390),
     command-line values first (`--port 0`: any free port, for tests). It listens on container
@@ -1101,6 +1182,10 @@ def from_settings(paths, name=None, host=None, port=None, **kwargs):
     if not isinstance(port, int) or isinstance(port, bool) or not 0 <= port <= 65535:
         raise ValueError('port must be an integer from 0 to 65535')
     kwargs.setdefault('push', relay_settings(config.get('push')))
+    kwargs.setdefault('offered', offered_grants())
+    if os.environ.get('RUNGIC_PHONE_LINK'):          # phone_link.ENV: 网关模式
+        from . import phone_link
+        kwargs.setdefault('phone_link', phone_link.PhoneLink.from_env)
     return Gateway(paths, name=name or config.get('name'), host=host or config.get('listen'), port=port, **kwargs)
 
 

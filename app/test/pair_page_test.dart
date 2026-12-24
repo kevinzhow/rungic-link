@@ -20,6 +20,8 @@ void main() {
     expect(said, isNot(contains('连接电脑')));
     expect(pairingProblem(const LinkError('busy', 'another computer is pairing')), '手机正在和另一台设备配对，等它结束再试。');
     expect(pairingProblem(const LinkError('busy', 'too many failed pairings; try again in 10 min')), contains('10 分钟后再试'));
+    expect(pairingProblem(const LinkError('unavailable', 'the phone is not connected to its gateway')),
+        '手机现在没连着网关，配不了：等它连回网关再试。');
     expect(pairingProblem(const SocketException('Connection refused')), '连不上手机：Connection refused');
   });
 

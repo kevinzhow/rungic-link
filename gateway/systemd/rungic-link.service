@@ -4,9 +4,8 @@ Description=Rungic Link: the phone gateway for paired computers (docs/123)
 
 [Service]
 # Optional settings for Rungic's components, one VAR=value per line. RUNGIC_SERVICES_TOKEN_FILE=<file>
-# makes Rungic's clients reach its services on 127.0.0.1 with their token (Rungic docs/126 §3); only
-# Rungic's branch alice/rl-nonroot-services and the branches built on it read it. Gateway mode (a
-# phone without root) does not use this unit: Rungic's rungic-gateway runs its own.
+# makes Rungic's clients reach its services on 127.0.0.1 with their token (Rungic docs/126 §3).
+# Gateway mode (a phone without root) does not use this unit: Rungic's rungic-gateway runs its own.
 EnvironmentFile=-%E/rungic-link/environment
 ExecStart=/usr/bin/rungic-link run
 Restart=on-failure

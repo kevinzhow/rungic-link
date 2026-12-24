@@ -345,12 +345,20 @@ class CallTracker:
                     changed = True
                 calls.append(self.public(call))
         events = [{'event': 'call.state', 'calls': calls}] if changed else []
+        if changed:
+            log.info('calls: %s', calls_line(calls))
         return [c for c in calls if c['id'] in present], events
+
+
+def calls_line(calls):
+    """The call list for the log: each call's id (8 characters), direction and state, never its number."""
+    return ', '.join(f"{c['id'][:8]} {c.get('direction') or '?'} {c['state']}" for c in calls) or 'none'
 
 
 class CallBackend:
     def __init__(self, module=None, tracker=None, sleep=time.sleep, dial_wait=10.0):
         self.module, self.tracker, self.sleep, self.dial_wait = module, tracker or CallTracker(), sleep, dial_wait
+        self.unlisted = False     # the phone is off hook or ringing and lists no call (logged once)
 
     def cellular(self):
         module = self.module or cellular()
@@ -372,8 +380,22 @@ class CallBackend:
         """(§5.3 call.status, events): the tracker sees every status, whoever asked."""
         raw = self.request('status')
         calls, events = self.tracker.update(raw.get('calls') or [])
+        self.check_listed(raw, calls)
         accounts = [{'id': a.get('id'), 'label': a.get('label')} for a in raw.get('accounts') or [] if isinstance(a, dict)]
         return {'calls': calls, 'accounts': accounts}, events
+
+    def check_listed(self, raw, calls):
+        """Logs when Android's call state (TelecomManager.getCallState, CallDaemon's phoneState) has a call
+        that the backend's list does not, and when that ends: then no computer can see the call."""
+        phone_state = raw.get('phoneState')
+        unlisted = isinstance(phone_state, int) and phone_state != 0 and not calls
+        if unlisted != self.unlisted:
+            self.unlisted = unlisted
+            if unlisted:
+                log.warning('calls: Android has a call (call state %d) but the call backend lists none '
+                            '(call states: %s, mode: %s)', phone_state, raw.get('callStates', '?'), raw.get('mode', '?'))
+            else:
+                log.info('calls: the call backend lists what Android has again')
 
     def dial(self, number_, account=None):
         """CallDaemon accepts a dial before Telecom lists the call: wait (up to dial_wait) for the new
@@ -383,19 +405,31 @@ class CallBackend:
         if account:
             fields['account'] = account
         self.tracker.dialed(number_)
+        started = time.monotonic()
         try:
             result = self.request('dial', **fields)
             if not result.get('accepted'):
                 raise LinkError('failed', 'the dial request was not accepted')
         except LinkError:
             self.tracker.forget_dialed(number_)
-            raise
-        events, deadline = [], time.monotonic() + self.dial_wait
+            raise                            # logged with the request (CtlSession.respond)
+        # Accepted: Android is placing the call, so a status that fails meanwhile only ends the wait
+        # sooner for nothing; the dial is not reported as failed.
+        events, deadline, failure = [], started + self.dial_wait, None
         while True:
-            (status, found) = self.status()
-            events += found
-            call = next((c for c in status['calls'] if c['id'] not in before and same_number(c['number'], number_)), None)
+            call = None
+            try:
+                (status, found) = self.status()
+                events += found
+                call = next((c for c in status['calls'] if c['id'] not in before and same_number(c['number'], number_)), None)
+            except LinkError as e:
+                failure = failure or f'{e.code} ({e.message})'
             if call or time.monotonic() >= deadline:
+                if call:
+                    log.info('call.dial: accepted; listed after %.1f s as %s', time.monotonic() - started, call['id'][:8])
+                else:
+                    log.warning('call.dial: accepted, but no new call was listed within %.0f s%s', self.dial_wait,
+                                f'; status failed: {failure}' if failure else '')
                 return {'call': call}, events
             self.sleep(0.25)
 
@@ -438,10 +472,53 @@ SCREENS = [{'id': 'desktop', 'name': '我的桌面', 'kind': 'linux'}, {'id': 'a
 # 864x1920), mesh 1600 (720x1600); AndroidScreen.arguments has the same table.
 ANDROID_HOST = ('127.0.0.1', 3391)
 ANDROID_UNIT = 'rungic-android-host.service'
+LONGEST = {'lan': 1920, 'mesh': 1600}
 PROFILES = {'lan': {'width': 864, 'height': 1920, 'scalePercent': 100},
             'mesh': {'width': 720, 'height': 1600, 'scalePercent': 100}}
 ANDROID_UNAVAILABLE = 'Android 画面服务没有启动'
 GEOMETRY = ('width', 'height', 'scalePercent')
+# 网关模式 (docs/123 §10), set by Rungic's `rungic-gateway serve`: the gateway's own Android screen Host
+# (its host.json, port and unit), the cable follower's finding (cable.json: the phone plugged in here, the
+# adb forward to its screen port and its display's size), and the user's own runtime folder for
+# `systemctl --user` (the gateway's XDG_RUNTIME_DIR is its instance's; systemd 259 finds the user manager
+# only through the real one).
+HOST_CONFIG_ENV = 'RUNGIC_ANDROID_HOST_CONFIG'
+HOST_PORT_ENV = 'RUNGIC_ANDROID_HOST_PORT'
+HOST_UNIT_ENV = 'RUNGIC_ANDROID_HOST_UNIT'
+CABLE_ENV = 'RUNGIC_SCREEN_CABLE'
+USER_RUNTIME_ENV = 'RUNGIC_USER_RUNTIME_DIR'
+
+
+def unplugged():
+    return f'网关模式下看 Android 画面要插着数据线：把手机用数据线插到 {socket.gethostname()} 上再试'
+
+
+def scrcpy_size(width, height, longest):
+    """The picture scrcpy's server sends for a display of width x height with max_size=longest: its
+    Size.limit (the longer side to `longest`, the other in proportion, rounded down), then round8 (the
+    longer side down to a multiple of 8, the shorter to the nearest one). The X70's 1264x2780 at 1920 is
+    872x1920 (seen 2026-12-23 03:51Z); the G100's 1080x2400 is PROFILES' 864x1920."""
+    portrait = height > width
+    major, minor = (height, width) if portrait else (width, height)
+    if major > longest:
+        major, minor = longest, longest * minor // major
+    if major % 8 or minor % 8:
+        major &= ~7
+        minor = min((minor + 4) & ~7, major)
+    return (minor, major) if portrait else (major, minor)
+
+
+def cable_screen(path):
+    """cable.json's `screen` ({port, width, height}: the phone plugged in here, its screen port forwarded
+    to 127.0.0.1:port), or None when the phone is not plugged in (or nothing was written yet)."""
+    try:
+        found = json.loads(Path(path).read_text())
+    except (OSError, ValueError):
+        return None
+    screen = found.get('screen') if isinstance(found, dict) and found.get('serial') else None
+    if not isinstance(screen, dict) or type(screen.get('port')) is not int or not 0 < screen['port'] < 65536:
+        return None
+    return screen
 
 
 def certificate_sha256(path):
@@ -464,16 +541,23 @@ class DesktopBackend:
     session first brings the desktop to the screen (show), and is refused with why when it cannot."""
 
     def __init__(self, command='rungic-remote', config=None, run=subprocess.run, module=None,
-                 inhibit=None, sleep=time.sleep, clock=time.monotonic):
+                 inhibit=None, sleep=time.sleep, clock=time.monotonic, environ=os.environ):
         self.command, self.run, self.module = command, run, module
         self.config = Path(config) if config else Path.home() / '.config/rungic-remote'
         self.inhibit = inhibit or screen_inhibition
         self.sleep, self.clock = sleep, clock
+        # Android's screen Host: rungic-remote's login and 3391 (G100), or the gateway's own (网关模式)
+        self.android_config = Path(environ[HOST_CONFIG_ENV]) if environ.get(HOST_CONFIG_ENV) else self.config / 'host.json'
+        self.android_host = ('127.0.0.1', int(environ.get(HOST_PORT_ENV) or ANDROID_HOST[1]))
+        self.android_unit = environ.get(HOST_UNIT_ENV) or ANDROID_UNIT
+        self.cable = Path(environ[CABLE_ENV]) if environ.get(CABLE_ENV) else None
+        self.user_runtime = environ.get(USER_RUNTIME_ENV)
 
-    def screens(self, grants=('desktop', 'android')):
-        """§7: the Linux desktop, and Android's own screen with its state for a computer granted
+    def screens(self, grants=('desktop', 'android'), linux=True):
+        """§7: the Linux desktop for a computer granted `desktop` where there is one (`linux`:
+        rungic-remote installed), and Android's own screen with its state for a computer granted
         `android` (docs/124)."""
-        out = [dict(SCREENS[0])]
+        out = [dict(SCREENS[0])] if linux and 'desktop' in grants else []
         if 'android' in grants:
             out.append({**SCREENS[1], 'state': self.android_state()})
         return {'screens': out}
@@ -509,32 +593,55 @@ class DesktopBackend:
 
     def android_session(self, profile='lan'):
         """Android's screen: its Host (rungic-android-host.service, started when it does not answer;
-        same login and certificate as rungic-remote's Host), the picture size of `profile` and the
-        screen's state. The scrcpy server itself is started per viewer by the rl-rdp stream
-        (start_android): it would otherwise wait with nobody to serve."""
+        same login and certificate as rungic-remote's Host; 网关模式: the gateway's own), the picture size
+        of `profile` and the screen's state. The scrcpy server itself is started per viewer by the
+        rl-rdp stream (start_android): it would otherwise wait with nobody to serve."""
         if profile not in PROFILES:
             raise LinkError('invalid', 'profile must be "lan" or "mesh"')
-        if not self.answers(ANDROID_HOST):
+        size = self.android_size(profile)
+        if not self.answers(self.android_host):
+            env = {**os.environ, 'XDG_RUNTIME_DIR': self.user_runtime} if self.user_runtime else None
             try:
-                self.run(['systemctl', '--user', 'start', ANDROID_UNIT], capture_output=True, text=True, timeout=30)
+                self.run(['systemctl', '--user', 'start', self.android_unit], capture_output=True, text=True,
+                         timeout=30, env=env)
             except (OSError, subprocess.SubprocessError) as e:
                 raise LinkError('unavailable', f'{ANDROID_UNAVAILABLE}（{e.__class__.__name__}）') from None
             deadline = self.clock() + 10
-            while not self.answers(ANDROID_HOST):
+            while not self.answers(self.android_host):
                 if self.clock() >= deadline:
-                    raise LinkError('unavailable', f'{ANDROID_UNAVAILABLE}（{ANDROID_UNIT}）')
+                    raise LinkError('unavailable', f'{ANDROID_UNAVAILABLE}（{self.android_unit}）')
                 self.sleep(0.25)
         try:
-            data = json.loads((self.config / 'host.json').read_text())
-            cert = data.get('certificate') or str(self.config / 'server-cert.pem')
+            data = json.loads(self.android_config.read_text())
+            cert = data.get('certificate') or str(self.android_config.parent / 'server-cert.pem')
             out = {'username': data['username'], 'password': data['password'], 'certSha256': certificate_sha256(cert)}
         except (OSError, ValueError, KeyError) as e:
-            raise LinkError('unavailable', f'rungic-remote configuration: {e.__class__.__name__}') from None
-        return {**out, **PROFILES[profile], 'state': self.android_state()}
+            raise LinkError('unavailable', f'Android 画面的 Host 配置：{e.__class__.__name__}') from None
+        return {**out, **size, 'state': self.android_state()}
+
+    def android_size(self, profile):
+        """The picture's width, height and scale for `profile`. 网关模式: the phone must be plugged in
+        here (the screen goes only over the cable, docs/123 §10), and the size is its display's, as the
+        cable follower read it (`wm size`); the G100: PROFILES (its 1080x2400 display)."""
+        if self.cable is None:
+            return dict(PROFILES[profile])
+        screen = cable_screen(self.cable)
+        if screen is None:
+            raise LinkError('unavailable', unplugged())
+        width, height = screen.get('width'), screen.get('height')
+        if type(width) is not int or type(height) is not int or width <= 0 or height <= 0:
+            log.warning('desktop.session android: the display size is not known yet: %dx%d assumed',
+                        PROFILES[profile]['width'], PROFILES[profile]['height'])
+            return dict(PROFILES[profile])
+        width, height = scrcpy_size(width, height, LONGEST[profile])
+        return {'width': width, 'height': height, 'scalePercent': 100}
 
     def start_android(self, profile='lan'):
         """A scrcpy server waiting for the next viewer (the device backend's `screen-start`, as
-        Android shell). It wakes the screen when the viewer connects (its power_on)."""
+        Android shell). It wakes the screen when the viewer connects (its power_on). 网关模式: only with
+        the phone plugged in here (its picture has no other way to this host)."""
+        if self.cable is not None and cable_screen(self.cable) is None:
+            raise LinkError('unavailable', unplugged())
         try:
             reply = self.platform({'op': 'screen-start', 'profile': profile if profile in PROFILES else 'lan'}, 10)
         except (OSError, ValueError) as e:

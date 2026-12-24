@@ -16,4 +16,4 @@ number stay there:
 | 107 | [Android SMS](https://github.com/kevinzhow/Rungic/blob/main/docs/107-android-sms.md) |
 | 116 | [Rungic's own network](https://github.com/kevinzhow/Rungic/blob/main/docs/116-own-network.md) |
 | 124 | [Android's screen for a paired computer (the phone side)](https://github.com/kevinzhow/Rungic/blob/main/docs/124-android-screen.md) |
-| 126 | [Rungic's services on a phone without root](https://github.com/kevinzhow/Rungic/blob/alice/rl-nonroot-services/docs/126-nonroot-services.md) (only on the branch `alice/rl-nonroot-services`, not on Rungic's main branch) |
+| 126 | [Rungic's services on a phone without root](https://github.com/kevinzhow/Rungic/blob/main/docs/126-nonroot-services.md) |

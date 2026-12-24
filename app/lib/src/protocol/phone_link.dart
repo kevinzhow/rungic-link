@@ -72,6 +72,11 @@ class PhoneLink extends ChangeNotifier {
   Hello? get hello => _hello;
   DeviceStatus? get device => _device;
 
+  /// 网关模式 (docs/123 §10): the gateway's own link to the phone, from `hello` and `phone.link`; null
+  /// for a gateway in the phone (G100) or one that does not say.
+  GatewayLink? get gatewayLink => _gatewayLink;
+  GatewayLink? _gatewayLink;
+
   /// Where the control connection is; every stream goes to the same place.
   Endpoint? get endpoint => _control?.endpoint;
   LinkError? get lastError => _lastError;
@@ -137,6 +142,7 @@ class PhoneLink extends ChangeNotifier {
     _phone = null;
     _hello = null;
     _device = null;
+    _gatewayLink = null;
     await store.save(const []);
     await control?.sendAndClose({'op': 'peer.forget'});
     _set(LinkStatus.unpaired);
@@ -228,6 +234,7 @@ class PhoneLink extends ChangeNotifier {
       _control = control;
       _hello = greeting;
       _device = greeting.device;
+      _gatewayLink = greeting.gatewayLink;
       _lastError = null;
       _attempt = 0;
       await _save(_updated(phone, greeting, control.endpoint));
@@ -279,6 +286,10 @@ class PhoneLink extends ChangeNotifier {
   void _onEvent(Event event) {
     if (event.name == 'device.status' && event.body['device'] is Map<String, Object?>) {
       _device = DeviceStatus.fromJson(event.body['device'] as Map<String, Object?>);
+      notifyListeners();
+    }
+    if (event.name == 'phone.link') {
+      _gatewayLink = GatewayLink.fromJson(event.body);
       notifyListeners();
     }
     _events.add(event);

@@ -63,9 +63,33 @@ class Sim {
   final bool defaultVoice;
 }
 
+/// `phoneLink` of `hello` and the `phone.link` event (docs/123 §10): only a gateway in 网关模式 sends
+/// it, a gateway on another host that the phone dials out to. Its link to the phone can be down while
+/// this computer's link to the gateway is up; G100 and older gateways never send it.
+class GatewayLink {
+  const GatewayLink({required this.up, this.via, this.since});
+
+  factory GatewayLink.fromJson(Map<String, Object?> json) => GatewayLink(
+    up: json['state'] == 'up',
+    via: json['via'] as String?,
+    since: switch (json['since']) { final int ms => DateTime.fromMillisecondsSinceEpoch(ms), _ => null },
+  );
+
+  static GatewayLink? maybe(Object? json) => json is Map<String, Object?> ? GatewayLink.fromJson(json) : null;
+
+  final bool up;
+
+  /// `wifi` or `usb` (the cable, adb reverse) while up.
+  final String? via;
+
+  /// Since when it is up or down.
+  final DateTime? since;
+}
+
 /// The first frame on `rl-ctl/1` (§5).
 class Hello {
-  const Hello({required this.name, required this.port, required this.grants, required this.device, this.version = 1});
+  const Hello({required this.name, required this.port, required this.grants, required this.device, this.version = 1,
+               this.gatewayLink});
 
   factory Hello.fromJson(Map<String, Object?> json) => Hello(
     name: json['name'] as String? ?? '',
@@ -73,6 +97,7 @@ class Hello {
     grants: [for (final grant in json['grants'] as List? ?? const []) grant as String],
     device: DeviceStatus.fromJson(json['device'] as Map<String, Object?>? ?? const {}),
     version: json['v'] as int? ?? 1,
+    gatewayLink: GatewayLink.maybe(json['phoneLink']),
   );
 
   final String name;
@@ -82,6 +107,9 @@ class Hello {
   final List<String> grants;
   final DeviceStatus device;
   final int version;
+
+  /// 网关模式 only (docs/123 §10).
+  final GatewayLink? gatewayLink;
 }
 
 /// One SMS (§5.2), the fields of 107's `list`.
