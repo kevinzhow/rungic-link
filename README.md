@@ -1,18 +1,34 @@
 # Rungic Link
 
 Rungic Link grew out of [Rungic](https://github.com/kevinzhow/Rungic). It pairs a computer or another phone with an
-Android phone, and that phone does not have to run Rungic: texts, calls (with the call's sound on the paired device),
-Android's own screen and, on a phone with the Rungic image, its Linux desktop, on the local network or at an address you
-type (for example over a VPN such as [Tailscale](https://tailscale.com)), plus pushes to the iPhone and Android apps while
-they are away. The phone is either a rooted phone with the Rungic image or an ordinary Android phone without root whose
-gateway runs on another Linux computer (gateway mode, not in this repository yet); what each can do is in
-[The gateway and Rungic](#the-gateway-and-rungic).
+Android phone, and that phone does not have to run Rungic.
+
+From the paired device you get:
+
+- texts;
+- calls, with the call's sound on the paired device;
+- Android's own screen, to view and control;
+- the phone's Linux desktop, on a phone with the Rungic image;
+- pushes to the iPhone and Android apps while they are away.
+
+It works on the local network, or at an address you type (for example over a VPN such as
+[Tailscale](https://tailscale.com)).
+
+The phone can be:
+
+- a rooted phone with the Rungic image: the gateway runs on the phone itself;
+- an ordinary Android phone without root: the gateway runs on another Linux computer (gateway mode, not in this
+  repository yet).
+
+What each can do is in [The gateway and Rungic](#the-gateway-and-rungic).
+
+## In this repository
 
 | Path | What |
 |---|---|
 | `app/` | The Flutter client for macOS, iOS and Android (`rungic_link_desktop`), with its Swift package `app/packages/rungic_link_native` |
 | `packages/rungic_ui/` | Rungic's design system for Flutter (tokens, components, icons), a mirror of Rungic's `desktop/design` |
-| `gateway/` | The phone side: the gateway the computers pair with and talk to (Python's standard library; python3-dbus if it is there), its launchers, its user unit and its tests |
+| `gateway/` | The gateway the apps pair with and talk to (Python's standard library; python3-dbus if it is there), its launchers, its user unit and its tests |
 | `relay/` | The push relay between gateways and APNs/FCM (Swift, Vapor) |
 | `docs/` | The protocol and the design: [123](docs/123-rungic-link.md) (pairing, connection, texts, calls, remote desktop), [125](docs/125-rungic-link-push.md) (pushes) |
 
@@ -75,7 +91,7 @@ Rungic builds its image package from a pinned commit of this repository (`gatewa
 
 ## Related projects
 
-- [Rungic](https://github.com/kevinzhow/Rungic): the phone system the gateway runs on, and the source of its services.
+- [Rungic](https://github.com/kevinzhow/Rungic): the project Rungic Link grew out of; the phone image of the rooted setup, and the source of the services the gateway talks to on the phone.
 - [RemoteSurfaceKit](https://github.com/kevinzhow/RemoteSurfaceKit): the RDP session and view behind the remote desktop and Android's screen; the native engine it loads is not public.
 - [charcoal-flutter](https://github.com/kevinzhow/charcoal-flutter): the app shell's design system (`charcoal_ui`).
 - [scrcpy](https://github.com/Genymobile/scrcpy): its server shows and controls Android's own screen.
