@@ -34,6 +34,9 @@ class BackgroundCare extends ChangeNotifier {
   /// The system's battery-optimisation list.
   Future<void> openBatterySettings() => native.openBatterySettings();
 
+  /// The system's page for Link's bubbles (设置 › 后台运行 › 对话泡泡).
+  Future<void> openBubbleSettings() => native.openBubbleSettings();
+
   /// The app's page in Settings, for the maker's autostart switch.
   Future<void> openAppSettings() => native.openAppSettings();
 

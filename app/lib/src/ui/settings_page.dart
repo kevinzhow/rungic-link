@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:rungic_ui/rungic_ui.dart';
 
 import '../app/phones.dart';
+import '../platform/native.dart';
 import '../protocol/connection.dart';
 import '../protocol/phone_link.dart';
 import '../protocol/store.dart';
@@ -13,8 +14,8 @@ import 'phone_look.dart';
 import 'shell.dart';
 
 /// 设置: 手机, every paired phone (its dot, name and state; a tap opens its own page) and 添加手机
-/// under them; 后台运行 (Android: battery optimisation and the maker's autostart switch,
-/// BackgroundCare); 高级 (folded: this device's id); 调试 (folded: 麦克风测试 and the test phrase).
+/// under them; 后台运行 (Android: battery optimisation, the maker's autostart switch and the texts'
+/// bubbles, BackgroundCare); 高级 (folded: this device's id); 调试 (folded: 麦克风测试 and the test phrase).
 ///
 /// A phone's page: its state, how it is reached (连接方式), what it allows, its colour, removing it
 /// (only it: the other phones stay connected), and folded under 高级 the port, its id and changing
@@ -341,6 +342,22 @@ class _SettingsPageState extends State<SettingsPage> {
             subtitleMaxLines: 4,
             accessory: RAccessory.external,
             onTap: () => unawaited(care.openAppSettings()),
+          ),
+        if (info.bubbles case final bubbles?)
+          RListRow(
+            key: const ValueKey('bubbles'),
+            title: '对话泡泡',
+            subtitle: '新短信在别的应用上面显示成圆形泡泡，点开就能看和回复',
+            subtitleMaxLines: 2,
+            value: switch (bubbles) {
+              BubbleAccess.all => '已允许',
+              BubbleAccess.selected => '选定的会话',
+              BubbleAccess.none => '去打开',
+              BubbleAccess.off => '系统里关着',
+            },
+            dot: bubbles == BubbleAccess.all ? RDot.positive : RDot.none,
+            accessory: RAccessory.external,
+            onTap: () => unawaited(care.openBubbleSettings()),
           ),
       ]),
     ];
