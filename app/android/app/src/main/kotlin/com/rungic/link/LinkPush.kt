@@ -20,7 +20,9 @@ import com.google.firebase.messaging.RemoteMessage
  *   the process before Flutter listened.
  *
  * Data messages only (the relay's FCM messages carry no notification block): a text is shown here,
- * opened with the key as iOS's notification service shows it; a call rings through Telecom.
+ * opened with the key, in its conversation's notification (Conversations). A push does not say which
+ * phone it is from: with several paired it is shown by itself, as iOS's notification service shows
+ * it, rather than in a conversation that may be the other phone's. A call rings through Telecom.
  * Firebase Messaging is the official SDK (BoM, google-services.json): see docs/123 for why a native
  * FirebaseMessagingService and not the FlutterFire plugin.
  */
@@ -86,6 +88,12 @@ class LinkPush(private val app: LinkApplication) {
                 app.native.pushWake(wake)
             }
             is PushMessage.Text -> {
+                val phone = app.conversations.onlyPhone
+                if (phone != null && message.from != null) {
+                    app.conversations.received(Conversation(phone, message.from), message.name, message.body,
+                                               message.at.takeIf { it > 0 } ?: System.currentTimeMillis())
+                    return
+                }
                 texts += 1
                 app.notifications.notify("sms-push-${System.currentTimeMillis()}-$texts", "push-sms",
                                          message.title, message.body, emptyMap(), subtitle = message.subtitle)

@@ -16,10 +16,11 @@ import android.os.Build
 import android.os.Bundle
 
 /**
- * New SMS and incoming calls as system notifications (macOS: UNUserNotificationCenter with the
- * `sms` and `call` categories in RungicLinkNative.swift).
+ * Incoming calls, and what else Link has to say, as system notifications (macOS:
+ * UNUserNotificationCenter with the `sms` and `call` categories in RungicLinkNative.swift). A
+ * conversation's texts are Conversations'; the channels and the presses are the same.
  *
- * Dart names a notification with a string id (`sms-inbox-12`, `call-3`); Android's is the pair
+ * Dart names a notification with a string id (`call-3`, `sms-failed-…`); Android's is the pair
  * (tag, int), so the id is the tag and the int is the same for all of them: no table to lose when
  * the process restarts, and `unnotify` still finds a notification posted by an earlier process.
  *
@@ -29,12 +30,6 @@ import android.os.Bundle
  */
 class LinkNotifications(private val context: Context) {
     private val manager = context.getSystemService(NotificationManager::class.java)
-
-    private class Posted(val kind: String, val title: String, val body: String, val info: Map<String, String>)
-
-    /** What this process posted, to post an SMS again after a reply (Android needs that to stop the
-     * reply field's spinner). */
-    private val posted = HashMap<String, Posted>()
 
     init {
         val ringtone = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
@@ -60,16 +55,17 @@ class LinkNotifications(private val context: Context) {
                 description = "例如短信没有发出。"
             },
         ))
+        // Build 10 had a floating window of its own, with these channels.
+        listOf("sms-overlay", "call-overlay").forEach(manager::deleteNotificationChannel)
     }
 
     /**
-     * [kind] `sms` (a text Dart shows, with 回复), `push-sms` (a text from a push, shown as iOS's
-     * notification service shows it: [subtitle] under the title, no 回复), `call`, or anything else
-     * (其他).
+     * [kind] `push-sms` (a text from a push that does not say which conversation it is in, shown as
+     * iOS's notification service shows it: [subtitle] under the title, no 回复), `call`, or anything
+     * else (其他).
      */
-    fun notify(id: String, kind: String, title: String, body: String, info: Map<String, String>, replied: String? = null,
-               subtitle: String? = null) {
-        val channel = when (kind) { "sms", "push-sms" -> SMS; "call" -> CALL; else -> GENERAL }
+    fun notify(id: String, kind: String, title: String, body: String, info: Map<String, String>, subtitle: String? = null) {
+        val channel = when (kind) { "push-sms" -> SMS; "call" -> CALL; else -> GENERAL }
         val builder = Notification.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_stat_phone)
             .setContentTitle(title)
@@ -80,16 +76,6 @@ class LinkNotifications(private val context: Context) {
         if (subtitle != null) builder.setSubText(subtitle)
         when (kind) {
             "push-sms" -> builder.setCategory(Notification.CATEGORY_MESSAGE).setAutoCancel(true)
-            "sms" -> {
-                val input = RemoteInput.Builder(KEY_TEXT).setLabel("短信").build()
-                builder.setCategory(Notification.CATEGORY_MESSAGE)
-                    .setAutoCancel(true)
-                    .addAction(Notification.Action.Builder(null as Icon?, "回复", broadcast(id, kind, REPLY, info, mutable = true))
-                        .addRemoteInput(input)
-                        .setAllowGeneratedReplies(false)
-                        .build())
-                if (replied != null) builder.setRemoteInputHistory(arrayOf(replied)).setOnlyAlertOnce(true)
-            }
             "call" -> {
                 val answer = activity(id, kind, ANSWER, info)
                 val hangUp = broadcast(id, kind, HANGUP, info, mutable = false)
@@ -120,20 +106,9 @@ class LinkNotifications(private val context: Context) {
         // The ringtone repeats until the call is answered, refused or withdrawn.
         if (kind == "call") notification.flags = notification.flags or Notification.FLAG_INSISTENT
         manager.notify(id, NOTIFICATION_ID, notification)
-        posted[id] = Posted(kind, title, body, info)
     }
 
-    fun cancel(id: String) {
-        manager.cancel(id, NOTIFICATION_ID)
-        posted.remove(id)
-    }
-
-    /** After a reply from the notification: post it again showing the text sent (or drop it when
-     * this process did not post it). */
-    fun replied(id: String, text: String) {
-        val known = posted[id] ?: return cancel(id)
-        notify(id, known.kind, known.title, known.body, known.info, replied = text)
-    }
+    fun cancel(id: String) = manager.cancel(id, NOTIFICATION_ID)
 
     /** 挂断 for [id]'s call, also on the call in progress (LinkService's notification). */
     fun hangUpIntent(id: String, info: Map<String, String>): PendingIntent = broadcast(id, "call", HANGUP, info, mutable = false)
@@ -150,7 +125,16 @@ class LinkNotifications(private val context: Context) {
             .putExtra(EXTRA_ACTION, action)
             .putExtra(EXTRA_INFO, Bundle().apply { info.forEach { (key, value) -> putString(key, value) } })
 
-    private fun activity(id: String, kind: String, action: String, info: Map<String, String>): PendingIntent {
+    /** A shortcut to [conversation], as a tap on its notification. Android keeps a shortcut's extras
+     * only as plain values: no bundle of them. */
+    fun shortcutIntent(id: String, kind: String, conversation: Conversation): Intent =
+        target(Intent(context, MainActivity::class.java), id, kind, OPEN, emptyMap())
+            .putExtra(EXTRA_INFO, null as Bundle?)
+            .putExtra(Conversations.EXTRA_PHONE, conversation.phone)
+            .putExtra(Conversations.EXTRA_ADDRESS, conversation.address)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+
+    fun activity(id: String, kind: String, action: String, info: Map<String, String>): PendingIntent {
         val intent = target(Intent(context, MainActivity::class.java), id, kind, action, info)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         return PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
@@ -158,7 +142,7 @@ class LinkNotifications(private val context: Context) {
 
     // The reply action's intent must be mutable (RemoteInput adds the text to it); it is explicit,
     // which Android 14 requires of mutable PendingIntents.
-    private fun broadcast(id: String, kind: String, action: String, info: Map<String, String>, mutable: Boolean): PendingIntent {
+    fun broadcast(id: String, kind: String, action: String, info: Map<String, String>, mutable: Boolean): PendingIntent {
         val intent = target(Intent(context, NotificationActionReceiver::class.java), id, kind, action, info)
         val mutability = if (mutable) PendingIntent.FLAG_MUTABLE else PendingIntent.FLAG_IMMUTABLE
         return PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or mutability)
@@ -180,6 +164,9 @@ class LinkNotifications(private val context: Context) {
         const val HANGUP = "hangup"
         const val OPEN = "open"
 
+        /** The notification was swiped away. */
+        const val DISMISSED = "dismissed"
+
         /** The call screen opened by Android itself (no press: nothing goes to Dart). */
         const val FULL_SCREEN = "fullScreen"
         private const val EXTRA_ID = "id"
@@ -191,13 +178,15 @@ class LinkNotifications(private val context: Context) {
             if (intent?.action != ACTION) return null
             val id = intent.getStringExtra(EXTRA_ID) ?: return null
             val bundle = intent.getBundleExtra(EXTRA_INFO)
-            val info = bundle?.keySet()?.associateWith { bundle.getString(it).orEmpty() } ?: emptyMap()
+            val info = bundle?.keySet()?.associateWith { bundle.getString(it).orEmpty() }
+                ?: listOf("phone" to Conversations.EXTRA_PHONE, "address" to Conversations.EXTRA_ADDRESS)
+                    .mapNotNull { (key, extra) -> intent.getStringExtra(extra)?.let { key to it } }.toMap()
             return Press(id, intent.getStringExtra(EXTRA_KIND).orEmpty(), intent.getStringExtra(EXTRA_ACTION).orEmpty(), info)
         }
     }
 }
 
-/** 回复 and 挂断 on a notification: straight to Dart, no activity. */
+/** 回复 and 挂断 on a notification: straight to Dart, no activity. A conversation's swiped away: its texts are forgotten. */
 class NotificationActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext as LinkApplication
@@ -206,8 +195,10 @@ class NotificationActionReceiver : BroadcastReceiver() {
             LinkNotifications.REPLY -> {
                 val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(LinkNotifications.KEY_TEXT)?.toString()
                 app.native.notificationAction(press.id, press.action, text, press.info)
-                app.notifications.replied(press.id, text.orEmpty())
+                // One left by a version that posted a notification for each text goes.
+                if (Conversation.isId(press.id)) app.conversations.replied(press.id, text.orEmpty()) else app.notifications.cancel(press.id)
             }
+            LinkNotifications.DISMISSED -> app.conversations.dismissed(press.id)
             LinkNotifications.HANGUP -> {
                 // The ringing stops at once, and the call leaves Telecom; Dart hangs up on the phone.
                 app.notifications.cancel(press.id)

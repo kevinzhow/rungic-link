@@ -7,7 +7,7 @@ import android.view.ViewGroup
 import dev.kevinzhow.rdp_client.RdpTexturePlugin
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.FlutterEngineCache
-import io.flutter.embedding.engine.dart.DartExecutor
+import io.flutter.embedding.engine.FlutterEngineGroup
 import io.flutter.plugin.common.MethodChannel
 import java.lang.ref.WeakReference
 
@@ -16,7 +16,8 @@ import java.lang.ref.WeakReference
  * FlutterEngineCache, so Dart (the link to the phone, SMS, calls) runs from process start to
  * process end and MainActivity only shows it. Dart's main runs once; every native channel is
  * registered on this engine once, not per activity. LinkService (started by Dart's `status` while
- * a phone is paired) keeps the process alive when no activity is open.
+ * a phone is paired) keeps the process alive when no activity is open. It is the first engine of a
+ * FlutterEngineGroup, from which each open bubble's light one is spawned (Bubbles).
  *
  * Remote desktop: librdpbridge.so is loaded through the JVM first, as RemoteSurface's MainActivity
  * does (WinPR needs the JavaVM that only JNI_OnLoad supplies; Dart's dlopen then reuses the
@@ -30,6 +31,10 @@ class LinkApplication : Application() {
     lateinit var native: LinkNative
         private set
     lateinit var notifications: LinkNotifications
+        private set
+    lateinit var conversations: Conversations
+        private set
+    lateinit var bubbles: Bubbles
         private set
     lateinit var permissions: Permissions
         private set
@@ -61,12 +66,17 @@ class LinkApplication : Application() {
             false
         }
         notifications = LinkNotifications(this)
+        conversations = Conversations(this, notifications)
         permissions = Permissions(this)
         telecom = TelecomCalls(this)
         background = BackgroundCare(this)
         push = LinkPush(this)
-        val engine = FlutterEngine(this)
+        // Dart's main starts here; its messages come back on this thread, after the handlers below are set.
+        val engines = FlutterEngineGroup(this)
+        val engine = engines.createAndRunDefaultEngine(this)
         val messenger = engine.dartExecutor.binaryMessenger
+        bubbles = Bubbles(this, engines, messenger)
+        conversations.inBubble = bubbles::isOnView
         native = LinkNative(this, messenger)
         AndroidScreenNative(this, messenger)
         if (rdpLoaded) {
@@ -74,7 +84,6 @@ class LinkApplication : Application() {
             val wake = MethodChannel(messenger, RdpTexturePlugin.WAKE_CHANNEL)
             rdp = RdpTexturePlugin(engine.renderer, videoHost, texture, wake).also { texture.setMethodCallHandler(it) }
         }
-        engine.dartExecutor.executeDartEntrypoint(DartExecutor.DartEntrypoint.createDefault())
         FlutterEngineCache.getInstance().put(ENGINE_ID, engine)
         this.engine = engine
         push.start()

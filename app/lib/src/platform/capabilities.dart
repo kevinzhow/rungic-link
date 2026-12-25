@@ -21,6 +21,7 @@ class LinkCapabilities {
     this.systemCallUi = false,
     this.pushes = false,
     this.backgroundCare = false,
+    this.bubbles = false,
   });
 
   /// macOS: the menu-bar app (macos/Runner).
@@ -57,6 +58,7 @@ class LinkCapabilities {
     systemCallUi: true,
     pushes: true,
     backgroundCare: true,
+    bubbles: true,
   );
 
   /// iOS: an iPhone or iPad (ios/Runner). Calls ring and are answered on the system's call screen
@@ -138,4 +140,9 @@ class LinkCapabilities {
   /// says whether Link is left out of battery optimisation and where a maker's autostart switch is,
   /// and opens the system's pages (BackgroundCare).
   final bool backgroundCare;
+
+  /// Each text conversation is one notification, and a system bubble of it where the person allows
+  /// (Android; docs/123 “Android：对话泡泡”). Elsewhere each text is a notification: only Android has
+  /// bubbles.
+  final bool bubbles;
 }

@@ -26,12 +26,15 @@ import java.util.concurrent.Executors
  * - `showWindow`, `hideWindow`, `windowMode`: nothing to do (the activity is the window; the
  *   system opens and closes it). `windowHidden` is never sent.
  * - `keychainRead`, `keychainWrite`: SecretStore (Android Keystore).
- * - `notify`, `unnotify`: LinkNotifications; presses come back as `notificationAction`.
+ * - `notify`, `unnotify`: LinkNotifications, and a text (`sms`) its conversation's notification
+ *   (Conversations); presses come back as `notificationAction`. `readOnPhone`: which conversations
+ *   the phone has nothing unread in, whose notifications go.
  * - `audio*`, `mic*`: CallAudio, with the microphone on the event channel `rungic_link/microphone`.
  * - `deviceName`: what the device is called, for pairing (macOS uses the host name).
  * - `calls`: the live calls for Android's call system (TelecomCalls, as CallKit on iOS).
  * - `backgroundInfo`, `backgroundAsk`, `openAppSettings`: staying connected in the background
- *   (BackgroundCare: battery optimisation, the maker's autostart setting), Settings' 后台运行.
+ *   (BackgroundCare: battery optimisation, the maker's autostart setting), Settings' 后台运行;
+ *   `bubbleSettings`: the system's page for its 对话泡泡.
  * - `pushInfo`, `pushWoken`; `pushChanged` and `pushWake` to Dart: FCM pushes (LinkPush), as iOS.
  * - `edgeGestures`: the left and right edges go to the remote desktop's picture instead of the
  *   system's back gesture while DesktopPage is on screen (EdgeGestures).
@@ -86,13 +89,23 @@ class LinkNative(private val app: LinkApplication, messenger: BinaryMessenger) :
             }
             "notify" -> {
                 app.permissions.wantNotifications()
-                app.notifications.notify(
-                    call.argument<String>("id") ?: java.util.UUID.randomUUID().toString(),
-                    call.argument<String>("kind").orEmpty(),
-                    call.argument<String>("title").orEmpty(),
-                    call.argument<String>("body").orEmpty(),
-                    strings(call.argument<Map<*, *>>("info")),
-                )
+                val kind = call.argument<String>("kind").orEmpty()
+                val info = strings(call.argument<Map<*, *>>("info"))
+                val title = call.argument<String>("title").orEmpty()
+                val body = call.argument<String>("body").orEmpty()
+                val phone = info["phone"]
+                val address = info["address"]
+                if (kind == Conversations.KIND && phone != null && address != null) {
+                    app.conversations.received(Conversation(phone, address), title, body,
+                                               call.argument<Number>("at")?.toLong() ?: System.currentTimeMillis())
+                } else {
+                    app.notifications.notify(call.argument<String>("id") ?: java.util.UUID.randomUUID().toString(), kind, title, body, info)
+                }
+                result.success(null)
+            }
+            "readOnPhone" -> {
+                val upTo = call.argument<Map<String, Number>>("upTo").orEmpty().mapValues { it.value.toLong() }
+                app.conversations.readOnPhone(call.argument<String>("phone").orEmpty(), upTo)
                 result.success(null)
             }
             "unnotify" -> {
@@ -140,6 +153,10 @@ class LinkNative(private val app: LinkApplication, messenger: BinaryMessenger) :
             }
             "backgroundInfo" -> result.success(app.background.info())
             "backgroundAsk" -> result.success(app.background.openBatterySettings())
+            "bubbleSettings" -> {
+                app.background.openBubbleSettings()
+                result.success(null)
+            }
             "openAppSettings" -> {
                 app.background.openAppDetails()
                 result.success(null)
@@ -269,8 +286,23 @@ class LinkNative(private val app: LinkApplication, messenger: BinaryMessenger) :
     /** A call push rang a call: Flutter connects now (PushRegistration, shared with iOS). */
     fun pushWake(wake: Map<String, Any>) = channel.invokeMethod("pushWake", wake)
 
+    /** Presses on a conversation's notification made before Dart listened: it starts with the process,
+     * and one of these can be what started it. They would be lost, a reply with them. */
+    private val early = ArrayList<() -> Unit>()
+
+    /** The phones' centres are there (Bubbles' first `state`). */
+    fun listening() {
+        val waiting = early.toList()
+        early.clear()
+        waiting.forEach { it() }
+    }
+
     /** A press on a notification, for NativeBridge.notificationActions. */
     fun notificationAction(id: String, action: String, text: String?, info: Map<String, String>) {
+        if (Conversation.isId(id) && !app.bubbles.ready) {
+            early += { notificationAction(id, action, text, info) }
+            return
+        }
         val args = hashMapOf<String, Any>("id" to id, "action" to action, "info" to info)
         if (text != null) args["text"] = text
         channel.invokeMethod("notificationAction", args)

@@ -32,7 +32,13 @@ class BackgroundCare(private val app: LinkApplication) {
     fun info(): Map<String, Any?> = mapOf(
         "batteryExempt" to batteryExempt(),
         "autostart" to Autostart.pointer(Build.MANUFACTURER, Build.BRAND),
+        "bubbles" to app.conversations.bubbles(),
     )
+
+    /** The system's page where the person lets Link's conversations be bubbles (Conversations). */
+    fun openBubbleSettings() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) open(app.conversations.settings())
+    }
 
     /** The system's battery-optimisation list; false when it could not be opened. */
     fun openBatterySettings(): Boolean = open(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
