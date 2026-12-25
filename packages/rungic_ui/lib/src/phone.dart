@@ -60,10 +60,12 @@ class RPhoneMark extends StatelessWidget {
       children: [
         RPhoneDot(color: color, online: online, onStrong: onStrong),
         const SizedBox(width: RungicTokens.spaceXs),
-        ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: RungicTokens.markMaxWidth),
-          child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
-                      style: t.text(RungicTokens.label, color: onStrong ? t.colors.strongDim : t.colors.dim)),
+        Flexible(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: RungicTokens.markMaxWidth),
+            child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: t.text(RungicTokens.label, color: onStrong ? t.colors.strongDim : t.colors.dim)),
+          ),
         ),
       ],
     );

@@ -380,6 +380,9 @@ class RungicTokens {
   static const progressHeight = 4.0;            // Progress.qml
   static const fieldBorder = 1.5;               // SecretField.qml
   static const hairline = 1.0;
+
+  /// Link: the shadow of what floats over other apps (float.dart), the same in both looks.
+  static const floatShadow = Color(0x33000000);
   static const rowSubtitleGap = 1.0;            // ListRow.qml's spacing under the title
   static const bubblePadding = 9.0;             // UserBubble.qml: (height − text) / 2
   static const bubbleWidth = 420.0;             // Link: a message's widest (UserBubble's maxWidth is the phone's 300)

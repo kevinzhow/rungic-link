@@ -20,6 +20,13 @@ String callStateLabel(CallState state) => switch (state) {
   CallState.ended => '已结束',
 };
 
+/// How long a call has lasted: 04:12, 1:04:12.
+String callClock(Duration d) {
+  String two(int v) => v.toString().padLeft(2, '0');
+  final h = d.inHours;
+  return h > 0 ? '$h:${two(d.inMinutes % 60)}:${two(d.inSeconds % 60)}' : '${two(d.inMinutes)}:${two(d.inSeconds % 60)}';
+}
+
 String callNumber(Call call) => call.number.isEmpty ? '未知号码' : call.number;
 
 /// CallBar's and CallPanel's state for a phone call: the ring while dialling or while the sound is
@@ -412,7 +419,7 @@ class _CallsPageState extends State<CallsPage> {
           title: callNumber(call),
           // Ringing: the state line already says 来电. With several phones, whose call it is.
           detail: switch ([
-            if (!ringing && elapsed != null) _clock(elapsed),
+            if (!ringing && elapsed != null) callClock(elapsed),
             if (!ringing) ?direction,
             if (_phones.sessions.length > 1) _phones.nameOf(session),
           ]) {
@@ -492,11 +499,5 @@ class _CallsPageState extends State<CallsPage> {
       'denied' => '没有麦克风权限：你听得到对方，对方听不到你',
       _ => '$_here没有可用的麦克风：你听得到对方，对方听不到你',
     };
-  }
-
-  static String _clock(Duration d) {
-    String two(int v) => v.toString().padLeft(2, '0');
-    final h = d.inHours;
-    return h > 0 ? '$h:${two(d.inMinutes % 60)}:${two(d.inSeconds % 60)}' : '${two(d.inMinutes)}:${two(d.inSeconds % 60)}';
   }
 }

@@ -61,9 +61,42 @@ class _SmsPageState extends State<SmsPage> {
 
   Phones get _phones => widget.services.phones;
 
+  /// Link on screen or not, for [_tellViewing].
+  late final AppLifecycleListener _screen;
+  bool _onScreen = switch (WidgetsBinding.instance.lifecycleState) {
+    null || AppLifecycleState.resumed || AppLifecycleState.inactive => true,
+    _ => false,
+  };
+
+  /// Which conversation is on view, to its phone (SmsCenter.viewing): the open one, while 短信 is the
+  /// page on view and Link is on screen.
+  void _tellViewing() {
+    final section = LinkNav.maybeOf(context)?.section;
+    final shown = _onScreen && (section == null || section == Section.sms) ? _address : null;
+    for (final session in _phones.sessions) {
+      session.sms.viewing = identical(session, _phone) ? shown : null;
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _tellViewing();
+  }
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    _tellViewing();
+  }
+
   @override
   void initState() {
     super.initState();
+    _screen = AppLifecycleListener(
+      onShow: () => setState(() => _onScreen = true),
+      onHide: () => setState(() => _onScreen = false),
+    );
     _phone = widget.initialPhone ?? (_address == null ? null : _sessionWith(_address!));
     _phones.addListener(_takeOpening);
     // refresh() notifies at once; the sidebar listening to it may be building in this same frame.
@@ -92,6 +125,10 @@ class _SmsPageState extends State<SmsPage> {
   @override
   void dispose() {
     _phones.removeListener(_takeOpening);
+    _screen.dispose();
+    for (final session in _phones.sessions) {
+      session.sms.viewing = null;
+    }
     _text.dispose();
     _to.dispose();
     super.dispose();

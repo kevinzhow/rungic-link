@@ -26,6 +26,9 @@
     <!-- The incoming-call notification's full-screen call screen (granted at install before
          Android 14; on 14+ the user decides, and without it the call is a heads-up). -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
+    <!-- New texts and calls over the app in use (LinkOverlay): only once the person grants
+         显示在其他应用上层 on the system's page, which 设置 › 后台运行 opens. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
 
     <!-- allowBackup and dataExtractionRules: nothing is backed up or transferred (SecretStore). -->
     <!-- enableOnBackInvokedCallback: Charcoal's routes follow the predictive back gesture (as in

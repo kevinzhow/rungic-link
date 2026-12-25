@@ -32,6 +32,7 @@ class BackgroundCare(private val app: LinkApplication) {
     fun info(): Map<String, Any?> = mapOf(
         "batteryExempt" to batteryExempt(),
         "autostart" to Autostart.pointer(Build.MANUFACTURER, Build.BRAND),
+        "overlay" to app.overlay.info(),
     )
 
     /** The system's battery-optimisation list; false when it could not be opened. */
@@ -42,7 +43,7 @@ class BackgroundCare(private val app: LinkApplication) {
         open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", app.packageName, null)))
     }
 
-    private fun open(intent: Intent): Boolean = try {
+    fun open(intent: Intent): Boolean = try {
         val activity = app.resumedActivity
         if (activity != null) activity.startActivity(intent) else app.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         true

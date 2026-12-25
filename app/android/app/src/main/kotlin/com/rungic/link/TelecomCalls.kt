@@ -73,6 +73,7 @@ class TelecomCalls(private val app: LinkApplication) {
     /** Flutter's `calls`: [online] the link is up, [seen] the newest push the list was asked for after. */
     fun report(calls: List<CallPlan.Call>, online: Boolean = true, seen: Int = 0) {
         listed = calls.associateBy { it.id }
+        app.overlay.listed(calls)
         carry(plan.report(calls, SystemClock.elapsedRealtime(), online, seen))
     }
 
@@ -96,7 +97,7 @@ class TelecomCalls(private val app: LinkApplication) {
             when (step) {
                 is CallPlan.Step.Ring -> {
                     val name = ringingName(step.call.number, step.numberUnknown)
-                    app.notifications.notify(notificationId(step.id), "call", ringingTitle(step.call.phone), name, mapOf("call" to step.id))
+                    ringing(step.id, step.call.phone, name)
                     add(step.call, CallAttributesCompat.DIRECTION_INCOMING, answer = false, name = name)
                 }
                 is CallPlan.Step.Confirmed -> {
@@ -105,7 +106,7 @@ class TelecomCalls(private val app: LinkApplication) {
                     // Still ringing: the notification shows the phone's number (and, with several
                     // phones, its name, which the push did not carry); in progress: the call's.
                     if (!step.answered) {
-                        app.notifications.notify(notificationId(step.id), "call", ringingTitle(step.phone), shownNumber(step.number), mapOf("call" to step.id))
+                        ringing(step.id, step.phone, shownNumber(step.number))
                     } else if (session != null && LinkService.ongoing?.callId == step.id) {
                         inCall(session.call)
                     }
@@ -305,6 +306,13 @@ class TelecomCalls(private val app: LinkApplication) {
 
     private fun result(callId: String, what: String, result: CallControlResult) {
         if (result is CallControlResult.Error) Log.w(TAG, "$what on $callId: error ${result.errorCode}")
+    }
+
+    /** The ringing call's notification, and the floating window's card where that may show (LinkOverlay). */
+    private fun ringing(callId: String, phone: String?, name: String) {
+        val id = notificationId(callId)
+        val shown = app.overlay.ring(id, callId, name, phone)
+        app.notifications.notify(id, "call", ringingTitle(phone), name, mapOf("call" to callId), quiet = shown)
     }
 
     /** LinkService's notification becomes the call in progress (CallStyle, phoneCall). */

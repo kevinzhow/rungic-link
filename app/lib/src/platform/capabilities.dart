@@ -21,6 +21,7 @@ class LinkCapabilities {
     this.systemCallUi = false,
     this.pushes = false,
     this.backgroundCare = false,
+    this.floatingWindow = false,
   });
 
   /// macOS: the menu-bar app (macos/Runner).
@@ -57,6 +58,7 @@ class LinkCapabilities {
     systemCallUi: true,
     pushes: true,
     backgroundCare: true,
+    floatingWindow: true,
   );
 
   /// iOS: an iPhone or iPad (ios/Runner). Calls ring and are answered on the system's call screen
@@ -138,4 +140,9 @@ class LinkCapabilities {
   /// says whether Link is left out of battery optimisation and where a maker's autostart switch is,
   /// and opens the system's pages (BackgroundCare).
   final bool backgroundCare;
+
+  /// New texts and calls can show in a small window over other apps (Android's “display over other
+  /// apps”, docs/123 “Android：悬浮窗”), once the person allows it in 设置 › 后台运行. iOS has no such
+  /// window, and a Mac's notifications and menu bar do this.
+  final bool floatingWindow;
 }

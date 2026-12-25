@@ -111,6 +111,14 @@ class CallPlanTest {
         assertEquals(listOf(ringing(), Call("c2", "", "", incoming = true, here = false)), calls)
         assertEquals(emptyList<Call>(), CallPlan.parse(null))
     }
+
+    // covers: desktop.rungic-link-android-client/E8
+    @Test fun aConnectedCallSaysSinceWhenAsAnIntOrALong() {
+        fun since(value: Any?) = CallPlan.parse(listOf(mapOf("id" to "c1", "state" to "active", "since" to value))).single().since
+        assertEquals(1_766_000_000_000L, since(1_766_000_000_000L))
+        assertEquals(5L, since(5))
+        assertEquals(null, since(null))
+    }
 }
 
 // covers: desktop.rungic-link-android-client/E7

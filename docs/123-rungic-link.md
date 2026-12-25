@@ -575,7 +575,7 @@ Kevin：“edge to edge 兼容没做好”。Android 15 起，targetSdk 35 的�
 - **钥匙**：`keychain` 的值用 Android Keystore 里的 AES-256-GCM 密钥加密（值的名字作附加数据），密文存在应用私有的 SharedPreferences；`allowBackup=false`，不备份、不迁移。
 - **通知**：渠道“短信”（高，带“回复”输入框，在通知里回复走 `notificationAction reply`）、“来电”（高，系统铃声，重复到接听、拒接或撤回）、“连接状态”（低，常驻）、“其他”。来电在允许全屏通知时用 `Notification.CallStyle`（系统的接听 / 拒接按钮）加全屏 Intent，锁屏时亮屏并显示电话页，通话结束后不再显示在锁屏上；不允许全屏时是带“接听 / 挂断”的普通高优先级通知。为什么用 CallStyle：模拟器（API 36）上普通通知形式的来电在通知栏里已有短信时被系统归进同一个自动分组并标成静音，不响铃（`dumpsys notification` 里 `flags=…|SILENT`，`originalFlags` 没有）；CallStyle 不被这样分组。通知的 Intent 带 `rungiclink://notification/…` 只为让 PendingIntent 各不相同，`flutter_deeplinking_enabled=false`，否则点通知时 Flutter 把它当路由推入、抛异常。
 - **通话声音**：`AudioRecord`（`VOICE_COMMUNICATION`）加系统的 `AcousticEchoCanceler`、`NoiseSuppressor`、`AutomaticGainControl`（有就挂上），`AudioTrack`（`USAGE_VOICE_COMMUNICATION`），通话期间 `MODE_IN_COMMUNICATION`；上行 24 kHz 单声道 s16le，每 20 ms 一块 960 字节（`Chunker`，JVM 测试）。“回声消除”开关在 Android 上就是这三个效果器开不开（`enabled`）。扬声器用 `setCommunicationDevice`；通话登记在 Telecom 时（下面“Android：系统通话与常驻”）不设通话模式也不碰 `setCommunicationDevice`，路由交给 Telecom。
-- **权限**（都在用到时才问）：`INTERNET`；`CHANGE_WIFI_MULTICAST_STATE`（局域网 NSD 发现，也是 Android 14 对 connectedDevice 前台服务要求的前提权限之一）；`RECORD_AUDIO`（第一次开始通话声音时问，拒绝时通话照常、上行是静音）；`MODIFY_AUDIO_SETTINGS`（通话模式、扬声器）；`POST_NOTIFICATIONS`（手机第一次上线时问）；`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_CONNECTED_DEVICE`、`FOREGROUND_SERVICE_MICROPHONE`、`FOREGROUND_SERVICE_PHONE_CALL`（上面的前台服务）；`USE_FULL_SCREEN_INTENT`（来电全屏）；`MANAGE_OWN_CALLS`（自管理通话登记给 Telecom）；`RECEIVE_BOOT_COMPLETED`（开机自启）。（2026-12-23 起不再要 `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`：有了 FCM，不再直接请求电池优化豁免，见下面“推送（FCM）”。）不要电话、短信、通讯录权限：短信和电话都在 Rungic 手机上，这台设备只显示。
+- **权限**（都在用到时才问）：`INTERNET`；`CHANGE_WIFI_MULTICAST_STATE`（局域网 NSD 发现，也是 Android 14 对 connectedDevice 前台服务要求的前提权限之一）；`RECORD_AUDIO`（第一次开始通话声音时问，拒绝时通话照常、上行是静音）；`MODIFY_AUDIO_SETTINGS`（通话模式、扬声器）；`POST_NOTIFICATIONS`（手机第一次上线时问）；`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_CONNECTED_DEVICE`、`FOREGROUND_SERVICE_MICROPHONE`、`FOREGROUND_SERVICE_PHONE_CALL`（上面的前台服务）；`USE_FULL_SCREEN_INTENT`（来电全屏）；`MANAGE_OWN_CALLS`（自管理通话登记给 Telecom）；`RECEIVE_BOOT_COMPLETED`（开机自启）；`SYSTEM_ALERT_WINDOW`（悬浮窗，用户自己在设置里打开，应用不问，见下面“Android：悬浮窗”）。（2026-12-23 起不再要 `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`：有了 FCM，不再直接请求电池优化豁免，见下面“推送（FCM）”。）不要电话、短信、通讯录权限：短信和电话都在 Rungic 手机上，这台设备只显示。
 - **远程桌面**：沿用 RemoteSurface 的 Android 做法，不另起构建。原生库用 RemoteSurface（不公开）在提交 0298a85（`pubspec.yaml` 的注释写明）上的 `native/build-android.sh` 按 ABI 编（FreeRDP 3.31.0、OpenSSL 3.5.0、OpenH264 2.6.0、Opus 1.5.2，NDK，API 29），`tool/build-android.sh` 从 `RUNGIC_RDP_NATIVE` 把每个 ABI 的 `librdpbridge.so` 等复制进 `jniLibs/` 并检查不为空；`RdpTexturePlugin.kt`（提交 0298a85）、`VideoTextures.kt`（提交 ef31d89）是 RemoteSurface 同名文件的原样副本（JNI 绑定在 `dev.kevinzhow.rdp_client` 包名上，所以包名不改）。每个会话有自己的画面位（纹理或 SurfaceView，`nativeDetachSurface` 带会话），所以几个远程桌面标签同时开着都在画；Activity 没了而引擎还在时，插件给那个会话发 `pictureLost`（见“电脑端：几台手机”的“远程桌面：每个会话一个画面”）。画面是 Flutter 下面的 SurfaceView，`remote_surface_kit` 在画面处清出一个洞；所以 Activity 透明，远程桌面页自己画底色，打开时 `RungicFrame` 不画窗口底色（`LinkCapabilities.videoBelow`，否则洞里是白的）。
 - **手机的 Linux 桌面（触屏）**：`LinkCapabilities.touchFirst` 时手指就是光标（`PointerMode.touch`，点哪里点哪里，和在手机上一样），画面下面一条“键盘”按钮打开系统键盘（再点收起）。输入法提交的文字按 RDP Unicode 发，换行发回车键；退格、回车、方向键等按键发扫描码。输入法发来的按键没有扫描码，Flutter 在 Android 上把它们放在自己的 Android 平面（`0x11 << 32 | keyCode`），`AndroidKeyboard` 按 `logicalKey` 换回 USB 键再查扫描码（否则退格到不了手机）。
 - **Android 上没有的**：菜单栏和小窗（应用直接打开短信页，状态在常驻通知里）、往窗口里拖文件、⌘ 键先给 Android 画面、Mac 主窗口的两种模式。都由 `LinkCapabilities` 决定，页面不读平台。
@@ -671,6 +671,73 @@ Kevin：“edge to edge 兼容没做好”。Android 15 起，targetSdk 35 的�
 ### 检查
 
 `android/app/src/test/kotlin/com/rungic/link/CallPlanTest.kt`（`gradlew :app:testDebugUnitTest`：CallPlan 的各步骤、Endpoints、自启动说明、是否常驻）；`test/android_calls_test.dart`（Android 的能力、SIM 保持后 `release` 再 `takeOver`、不自己问电池豁免、设置里的“后台运行”，Mac 上没有）。
+
+## Android：悬浮窗（2026-12-26）
+
+新短信和来电显示在正在用的应用上面，直到点开或关掉；通话中是一个能挂断的小窗。只有 Android 有：iOS 不允许应用在别的应用上画东西（系统限制），桌面系统的通知本来就不挡事。
+
+### 看到什么
+
+1. 来一条短信：屏幕顶上一张卡片（哪台手机、什么时候、谁、前两行）。点它在 Link 里打开这个会话，× 关掉。
+2. 再来：新的在最上面，下面露出后面卡片的边，“还有 N 条新短信”和“全部关掉”。
+3. 8 秒没动（系统无障碍里设了更长的操作时间就更长）：缩成屏幕边上带条数的小条，点它再展开。它一直在，直到点开或关掉。没有要看的就什么都没有。
+4. 来电：来电、哪台手机、号码、挂断、接听。响铃时短信让位，之后是小条。
+5. 通话中：小窗（声波、时长、挂断），点挂断以外的地方回通话页。接通前写“正在接通…”或“正在拨号…”。
+
+小条和通话小窗能上下拖、拖到另一边；避开状态栏、导航栏和挖孔；两个在同一边时小条让开。
+
+### 规矩
+
+- **两个条件都有才显示**：系统里允许了“显示在其他应用上层”（`SYSTEM_ALERT_WINDOW`），并且 设置 › 后台运行 › 悬浮窗 开着。应用自己从不问；设置里这一行没允许时是“去设置”（打开系统的列表页；Android 11 起系统不让直接打开某个应用的那一页），允许后是开关。少一个条件，一切和没有这个功能时一样。
+- **Link 自己在屏幕上、锁屏、熄屏时不显示**。锁屏上的来电还是原来的全屏来电；锁屏时来的短信解锁后是小条。
+- **关掉不等于已读**。打开会话、在通知上回复，这个会话的卡片也没了；只划掉通知，卡片还在。来电在任何地方接起或结束，卡片马上没。正开着的会话来短信，不出卡片。
+- **不弹两次**：窗口显示这条短信或来电时，它的通知改发到“短信（悬浮窗显示时）”“来电（悬浮窗显示时）”两个渠道（重要性“默认”：有声音、在通知栏里、不弹出；第一次用到时照抄原渠道的铃声和振动）。窗口没显示时走原来的渠道。来电铃声照样一直响。
+- **在卡片上接听**：允许过麦克风就在原地接，不打开 Link，通话小窗接着出来；没允许过就打开 Link 去问。
+- **实时连接和推送一样**，界面没开、进程是推送拉起来的也一样。几台手机时，推送不说是哪台的短信（125 §13），那张卡片不写手机名；一台时就是它。
+- **短信内容只在内存里**：不写进磁盘。进程没了窗口就没了，不会自己回来；通知还在。
+
+### 代码位置
+
+- `OverlayPlan.kt`：纯逻辑（JVM 测试 `OverlayPlanTest.kt`）。显示什么、叠放、计时、什么时候没（`OverlayPlan`），放在哪里（`OverlayPlacement`）。
+- `LinkOverlay.kt`：把发生的事交给 `OverlayPlan`，照结果开关窗口；按下的按钮和通知上的按钮走同一处。
+- `OverlayWindow.kt`：一个 `TYPE_APPLICATION_OVERLAY` 窗口和画它的 Flutter 引擎；拖动、位置、旋转。通话和短信各一个窗口。
+- `lib/src/ui/float_window.dart`（入口 `overlayMain`）、`packages/rungic_ui/lib/src/float.dart`：画面，和应用同一套组件。
+
+### 几个做法和依据
+
+- **用 Flutter 画，不用 Kotlin 再画一遍**。窗口的引擎从 `FlutterEngineGroup` 里分出来（<https://docs.flutter.dev/add-to-app/multiple-flutters>），不注册插件、不连手机。
+- **窗口每次都拆掉，引擎留着**：窗口只在有东西显示时存在；引擎第一次用到时启动，之后暂停、不留内容、不再结束。原因是量出来的：Flutter 3.47.9 每启动、结束一个画过文字的引擎，原生堆就多约 0.6 MB（只跑引擎）到 1.2 MB（带窗口）不还，40 次还在直线涨，`send-trim-memory` 也要不回来。每条短信一个引擎，进程会一直变大。留着引擎后 16 个窗口前后原生堆是 36.1 MB 和 36.1 MB。推测和每次启动都重设共用的字体集合有关（`engine.cc` 的 `SetupDefaultFontManager`），没有证实。
+- **窗口和画出来的一样大**，旁边的触摸归下面的应用。Android 12 起，触摸不能穿过不透明度高于 0.8 的别家窗口（<https://developer.android.com/about/versions/12/behavior-changes-all#untrusted-touch-events>），所以不能开一个大的透明窗口。阴影那圈（四周 8 到 32 dp）属于窗口，点在上面到不了下面的应用。
+- 窗口不拿焦点（`FLAG_NOT_FOCUSABLE`，<https://developer.android.com/reference/android/view/WindowManager.LayoutParams>），下面应用的键盘不受影响。
+- 从后台打开 Link 的页面靠的是 `SYSTEM_ALERT_WINDOW` 的例外：<https://developer.android.com/guide/components/activities/background-starts>。前台服务从后台启动也有同样的例外，Android 15 起还要窗口正显示着（<https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start>）；这里没有用它，服务还是靠原来那几条启动。
+- Google Play：特殊权限要引导用户去系统设置页开，并且是商店说明里写到的功能需要的（<https://support.google.com/googleplay/android-developer/answer/16558241>）。所以商店说明里要写到悬浮窗；没找到针对这个权限的单独申报表。
+
+### 在模拟器上看过的（2026-12-25 15:50–16:40 UTC，build-host，x86_64，release 包，替身网关）
+
+证据（截图、`dumpsys`、logcat 的文本，文件名开头是 UTC 时间）没有放进本仓库，括号里是文件名。模拟器是软件渲染（swiftshader、2 核），那段时间 build-host 负载 11–41（16 线程），所以下面的耗时只能当上限看。
+
+- API 36，窗口开着，前台是通讯录：五种样子，浅色、深色各一套（`161422Z`–`161444Z-*-light.png`、`161503Z`–`161525Z-*-dark.png`），字号 1.3（`-font13.png`）；横过来和模拟的挖孔（`161641Z-cut-port.png`、`161643Z-cut-land.png`、`161655Z-cut-land-pill.png`）；小条拖到左边、转回来还在左边（`161700Z-cut-port-pill.png`）。
+- 开关都没开：短信照旧弹出、渠道 `sms`、重要性 4；开了：只有卡片，渠道 `sms-overlay`、重要性 3、`isNoisy=true`（`161917Z-hu-off.png`、`161927Z-hu-on.png`）。来电铃声在 `call-overlay` 上 16 秒里一直在放，结束后停。Android 16 的“通知冷却”会让连着来的通知都不弹，和窗口开不开无关。
+- 在卡片上接听，不打开 Link：网关上通话接通、上下行字节在涨，`dumpsys audio` 里 `silenced:false`。挂断、在手机上接起、对方挂断、拒接：卡片都马上没。
+- 关掉所有卡片后 `dumpsys window` 里没有这个应用的窗口。有窗口时进程 `hasOverlayUi=true`，关掉后没有这一项；`oom_score_adj` 两种情况都是 200，因为常驻服务本来就在前台。
+- 锁屏时来短信、来电：没有窗口，来电是原来的全屏页（`162703Z-locked-ring.png`）；解锁后小条 3 条（`162824Z-unlocked.png`）。Link 在屏幕上时没有窗口，回到桌面约 1.4 秒后小条回来。
+- 推送：进程结束（不是强行停止）、和网关的连接切断，网关用 adb 发 FCM 的广播：进程被拉起，卡片和小条都出来，界面没开过（`162331Z-push-text.png`、`162340Z-push-pill.png`）；重新连上后同一条短信不多算一次。推送来的来电在卡片上接听，通话接通、麦克风没被静音（`162505Z`–`162512Z-push-*.png`）。
+- 两台手机：卡片和来电写对了手机和颜色，接听、挂断只到那一台；打开 Pixel 9 的会话，只去掉它的卡片（`163422Z`–`163454Z-two-*.png`）。
+- API 30（三键导航）：五种样子、拖动、横屏避开侧面的导航栏（`164016Z`–`164044Z-a30-*.png`）。进程被 `kill -9`、由系统重新拉起后在卡片上接听，`curCapability` 有麦克风、`RECORD_AUDIO` 在用（`164154Z-a30-restarted-call.png`）。Android 11 的“设置”应用整个不许悬浮窗盖在上面。
+- 内存（API 30，刚启动的进程，两次）：没显示过 99.0 MB（PSS），显示时 102.7 MB，关掉后 102.4–102.7 MB。
+- 从事情发生到看得见：进程里第一次 0.5–1.4 秒，之后多在 0.2–0.6 秒；推送拉起的进程第一次 1.6 秒（来电）、3.7 秒（短信，两个引擎一起冷启动）。
+
+### 已知的限制
+
+- 有些页面不许别的窗口盖在上面（系统的权限页、有的支付和登录页）：窗口在，但看不见，通知也不弹，只有声音；离开那一页就看见了。应用事先不知道。
+- 从侧面安装的包在 Android 13 起可能要先在应用信息里“允许受限制的设置”才能开这个权限（没核；从商店装的不受影响）。
+
+### 没有验证
+
+- 真手机上的样子、耗时和耗电；ColorOS、MIUI / HyperOS、EMUI 自己的悬浮窗开关和“后台弹出界面”权限。
+- 真的听到提示音和振动（模拟器没有声音设备；看的是 `isNoisy` 和铃声播放器的状态）。
+- TalkBack 实际读出来的话（看的是无障碍树里每个按钮都有名字）。
+- 真 FCM 送来的消息（由替身网关用 adb 发 FCM 的广播）；分屏、折叠屏、画中画。
 
 ## Android：通话没有声音（2026-12-23）
 

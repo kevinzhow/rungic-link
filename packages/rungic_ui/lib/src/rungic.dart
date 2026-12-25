@@ -7,6 +7,7 @@ export 'call.dart';
 export 'dialpad.dart';
 export 'feedback.dart';
 export 'field.dart';
+export 'float.dart';
 export 'icon.dart';
 export 'list.dart';
 export 'nav.dart';

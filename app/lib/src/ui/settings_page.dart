@@ -334,6 +334,23 @@ class _SettingsPageState extends State<SettingsPage> {
           subtitleMaxLines: 3,
           onTap: info.batteryExempt ? null : () => unawaited(care.openBatterySettings()),
         ),
+        if (info.overlay case final overlay?)
+          if (overlay.granted)
+            RToggleRow(
+              title: '悬浮窗',
+              subtitle: '新短信和来电显示在正在用的应用上面，直到你点开或关掉；打开 Rungic Link 时和锁屏上不显示',
+              value: overlay.on,
+              onChanged: (on) => unawaited(care.switchFloatingWindow(on)),
+            )
+          else
+            RListRow(
+              title: '悬浮窗',
+              subtitle: '新短信和来电显示在正在用的应用上面。要在系统的“显示在其他应用上层”里允许 Rungic Link',
+              value: '去设置',
+              accessory: RAccessory.external,
+              subtitleMaxLines: 3,
+              onTap: () => unawaited(care.askFloatingWindow()),
+            ),
         if (info.autostart case final autostart?)
           RListRow(
             title: '自启动',

@@ -58,8 +58,9 @@ sealed interface PushMessage {
     /** A ringing call: [number] from the sealed payload, null when it could not be opened. */
     data class Call(val id: String, val number: String?) : PushMessage
 
-    /** A text, shown as iOS's notification service shows it. */
-    data class Text(val title: String, val subtitle: String?, val body: String) : PushMessage
+    /** A text, shown as iOS's notification service shows it. [from]: the sender's number as the
+     * phone has it (its conversation, for the floating window); null when it could not be opened. */
+    data class Text(val title: String, val subtitle: String?, val body: String, val from: String? = null) : PushMessage
 
     data object Unknown : PushMessage
 }
@@ -89,7 +90,7 @@ object PushMessages {
         val from = opened.optString("from", "")
         val name = opened.optString("name", "")
         val body = opened.optString("text", "")
-        return if (name.isNotEmpty()) PushMessage.Text(name, from, body)
-        else PushMessage.Text(from.ifEmpty { "新短信" }, null, body)
+        return if (name.isNotEmpty()) PushMessage.Text(name, from, body, from.ifEmpty { null })
+        else PushMessage.Text(from.ifEmpty { "新短信" }, null, body, from.ifEmpty { null })
     }
 }

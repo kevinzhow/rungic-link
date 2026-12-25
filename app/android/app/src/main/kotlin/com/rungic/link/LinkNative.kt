@@ -32,6 +32,8 @@ import java.util.concurrent.Executors
  * - `calls`: the live calls for Android's call system (TelecomCalls, as CallKit on iOS).
  * - `backgroundInfo`, `backgroundAsk`, `openAppSettings`: staying connected in the background
  *   (BackgroundCare: battery optimisation, the maker's autostart setting), Settings' 后台运行.
+ * - `overlayPhones`, `conversationOpened`, `overlaySwitch`, `overlayAsk`: the floating window over
+ *   other apps (LinkOverlay); its state is in `backgroundInfo`.
  * - `pushInfo`, `pushWoken`; `pushChanged` and `pushWake` to Dart: FCM pushes (LinkPush), as iOS.
  * - `edgeGestures`: the left and right edges go to the remote desktop's picture instead of the
  *   system's back gesture while DesktopPage is on screen (EdgeGestures).
@@ -86,13 +88,13 @@ class LinkNative(private val app: LinkApplication, messenger: BinaryMessenger) :
             }
             "notify" -> {
                 app.permissions.wantNotifications()
-                app.notifications.notify(
-                    call.argument<String>("id") ?: java.util.UUID.randomUUID().toString(),
-                    call.argument<String>("kind").orEmpty(),
-                    call.argument<String>("title").orEmpty(),
-                    call.argument<String>("body").orEmpty(),
-                    strings(call.argument<Map<*, *>>("info")),
-                )
+                val id = call.argument<String>("id") ?: java.util.UUID.randomUUID().toString()
+                val kind = call.argument<String>("kind").orEmpty()
+                val title = call.argument<String>("title").orEmpty()
+                val body = call.argument<String>("body").orEmpty()
+                val info = strings(call.argument<Map<*, *>>("info"))
+                val shown = kind == "sms" && app.overlay.text(id, call.argument<String>("sender") ?: title, body, info, System.currentTimeMillis())
+                app.notifications.notify(id, kind, title, body, info, quiet = shown)
                 result.success(null)
             }
             "unnotify" -> {
@@ -138,6 +140,21 @@ class LinkNative(private val app: LinkApplication, messenger: BinaryMessenger) :
                 edges.set(app.activity, call.argument<Boolean>("picture") == true)
                 result.success(null)
             }
+            "overlayPhones" -> {
+                app.overlay.phones(call.argument<List<*>>("phones").orEmpty().map { strings(it as? Map<*, *>) }.map {
+                    OverlayPlan.Phone(it["id"].orEmpty(), it["name"].orEmpty(), it["color"].orEmpty())
+                })
+                result.success(null)
+            }
+            "conversationOpened" -> {
+                app.overlay.opened(call.argument<String>("phone"), call.argument<String>("address").orEmpty())
+                result.success(null)
+            }
+            "overlaySwitch" -> {
+                app.overlay.switch(call.argument<Boolean>("on") == true)
+                result.success(null)
+            }
+            "overlayAsk" -> result.success(app.overlay.ask())
             "backgroundInfo" -> result.success(app.background.info())
             "backgroundAsk" -> result.success(app.background.openBatterySettings())
             "openAppSettings" -> {

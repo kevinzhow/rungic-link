@@ -42,11 +42,15 @@ class PushEvent {
 
 /// What keeps the link up in the background (NativeBridge.backgroundInfo).
 class BackgroundInfo {
-  const BackgroundInfo({required this.batteryExempt, this.autostart});
+  const BackgroundInfo({required this.batteryExempt, this.autostart, this.overlay});
 
   factory BackgroundInfo.fromMap(Map<Object?, Object?> map) => BackgroundInfo(
     batteryExempt: map['batteryExempt'] == true,
     autostart: map['autostart'] as String?,
+    overlay: switch (map['overlay']) {
+      final Map<Object?, Object?> o => (granted: o['granted'] == true, on: o['on'] == true),
+      _ => null,
+    },
   );
 
   /// Left out of battery optimisation (Doze does not cut its network).
@@ -54,6 +58,10 @@ class BackgroundInfo {
 
   /// Where this maker's own autostart switch is, in plain words; null when the maker has none known.
   final String? autostart;
+
+  /// The floating window over other apps: Android's permission for it, and Link's own switch; null
+  /// where there is none.
+  final ({bool granted, bool on})? overlay;
 }
 
 class NativeBridge {
@@ -163,14 +171,16 @@ class NativeBridge {
   /// The panel under the menu-bar item, or the main window (sidebar and pages, resizable).
   Future<void> setLargeWindow(bool large) => _channel.invokeMethod('windowMode', {'large': large});
 
-  /// [kind] `sms` (the notification offers 回复) or `call` (接听, 挂断).
+  /// [kind] `sms` (the notification offers 回复) or `call` (接听, 挂断). [sender]: who a text is
+  /// from without the phone's name [title] may carry (Android's floating window marks the phone itself).
   Future<void> notify({
     required String id,
     required String kind,
     required String title,
     required String body,
     Map<String, String> info = const {},
-  }) => _channel.invokeMethod('notify', {'id': id, 'kind': kind, 'title': title, 'body': body, 'info': info});
+    String? sender,
+  }) => _channel.invokeMethod('notify', {'id': id, 'kind': kind, 'title': title, 'body': body, 'info': info, 'sender': ?sender});
 
   Future<void> withdraw(String id) => _channel.invokeMethod('unnotify', {'id': id});
 
@@ -179,7 +189,8 @@ class NativeBridge {
   /// (`answer`, `hangup`, `dtmf` with the key in `text`). [online]: the link is up. [seen]: the
   /// newest [PushEvent.wake] the list was asked for after (a pushed call missing from an older list
   /// is not over). [phones]: with several phones paired, the name of the phone each call is on, by
-  /// id (Android's call notification says it).
+  /// id (Android's call notification says it). `since`: when a connected call connected (Android's
+  /// floating window shows its time).
   Future<void> reportCalls(List<Call> calls, {required Set<String> here, bool online = true, int seen = 0,
                            Map<String, String> phones = const {}}) =>
       _channel.invokeMethod('calls', {
@@ -194,6 +205,7 @@ class NativeBridge {
           'incoming': call.direction != CallDirection.outgoing,
           'here': here.contains(call.id),
           'phone': ?phones[call.id],
+          'since': ?(call.state == CallState.active ? call.since?.millisecondsSinceEpoch : null),
         },
     ],
   });
@@ -229,6 +241,30 @@ class NativeBridge {
       await _channel.invokeMethod<void>('edgeGestures', {'picture': on});
     } on MissingPluginException {
       // No system edge gesture to hold back here.
+    }
+  }
+
+  // ---- The floating window over other apps (Android, LinkCapabilities.floatingWindow) ----
+
+  /// The paired phones as the window names and colours them (android/…/LinkOverlay.kt).
+  Future<void> floatingPhones(List<Map<String, String>> phones) => _ifThere('overlayPhones', {'phones': phones});
+
+  /// The person has [phone]'s conversation with [address] on view: its texts leave the window.
+  Future<void> conversationOpened(String? phone, String address) =>
+      _ifThere('conversationOpened', {'phone': phone, 'address': address});
+
+  /// The window on or off, once the permission is granted.
+  Future<void> switchFloatingWindow(bool on) => _ifThere('overlaySwitch', {'on': on});
+
+  /// The system's page for the permission (显示在其他应用上层); asking switches the window on.
+  Future<void> askFloatingWindow() => _ifThere('overlayAsk');
+
+  /// For what only some native halves have: nothing happens elsewhere.
+  Future<void> _ifThere(String method, [Map<String, Object?>? args]) async {
+    try {
+      await _channel.invokeMethod<Object?>(method, args);
+    } on MissingPluginException {
+      // Not on this platform.
     }
   }
 

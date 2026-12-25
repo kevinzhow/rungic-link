@@ -37,6 +37,15 @@ class BackgroundCare extends ChangeNotifier {
   /// The app's page in Settings, for the maker's autostart switch.
   Future<void> openAppSettings() => native.openAppSettings();
 
+  /// The floating window over other apps: its permission is asked on the system's page, and a switch
+  /// here turns it off and on again (docs/123 “Android：悬浮窗”).
+  Future<void> askFloatingWindow() => native.askFloatingWindow();
+
+  Future<void> switchFloatingWindow(bool on) async {
+    await native.switchFloatingWindow(on);
+    await refresh();
+  }
+
   bool _disposed = false;
 
   @override

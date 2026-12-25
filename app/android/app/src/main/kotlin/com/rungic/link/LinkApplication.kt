@@ -7,7 +7,7 @@ import android.view.ViewGroup
 import dev.kevinzhow.rdp_client.RdpTexturePlugin
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.FlutterEngineCache
-import io.flutter.embedding.engine.dart.DartExecutor
+import io.flutter.embedding.engine.FlutterEngineGroup
 import io.flutter.plugin.common.MethodChannel
 import java.lang.ref.WeakReference
 
@@ -16,7 +16,8 @@ import java.lang.ref.WeakReference
  * FlutterEngineCache, so Dart (the link to the phone, SMS, calls) runs from process start to
  * process end and MainActivity only shows it. Dart's main runs once; every native channel is
  * registered on this engine once, not per activity. LinkService (started by Dart's `status` while
- * a phone is paired) keeps the process alive when no activity is open.
+ * a phone is paired) keeps the process alive when no activity is open. It is the first engine of a
+ * FlutterEngineGroup, from which the floating window (LinkOverlay) spawns its light ones.
  *
  * Remote desktop: librdpbridge.so is loaded through the JVM first, as RemoteSurface's MainActivity
  * does (WinPR needs the JavaVM that only JNI_OnLoad supplies; Dart's dlopen then reuses the
@@ -39,6 +40,8 @@ class LinkApplication : Application() {
         private set
     lateinit var push: LinkPush
         private set
+    lateinit var overlay: LinkOverlay
+        private set
     var rdp: RdpTexturePlugin? = null
         private set
 
@@ -60,12 +63,15 @@ class LinkApplication : Application() {
             Log.i(TAG, "no remote desktop engine in this build: ${e.message}")
             false
         }
-        notifications = LinkNotifications(this)
+        val engines = FlutterEngineGroup(this)
+        overlay = LinkOverlay(this, engines)
+        notifications = LinkNotifications(this, overlay::gone)
         permissions = Permissions(this)
         telecom = TelecomCalls(this)
         background = BackgroundCare(this)
         push = LinkPush(this)
-        val engine = FlutterEngine(this)
+        // Dart's main starts here and its messages come back on this thread, after the handlers below are set.
+        val engine = engines.createAndRunDefaultEngine(this)
         val messenger = engine.dartExecutor.binaryMessenger
         native = LinkNative(this, messenger)
         AndroidScreenNative(this, messenger)
@@ -74,7 +80,6 @@ class LinkApplication : Application() {
             val wake = MethodChannel(messenger, RdpTexturePlugin.WAKE_CHANNEL)
             rdp = RdpTexturePlugin(engine.renderer, videoHost, texture, wake).also { texture.setMethodCallHandler(it) }
         }
-        engine.dartExecutor.executeDartEntrypoint(DartExecutor.DartEntrypoint.createDefault())
         FlutterEngineCache.getInstance().put(ENGINE_ID, engine)
         this.engine = engine
         push.start()
@@ -103,6 +108,15 @@ class LinkApplication : Application() {
         if (activityRef.get() !== activity) return
         resumed = on
         if (on) permissions.activityResumed()
+    }
+
+    /** 挂断 (or 拒接) on a notification or the floating window: the ringing stops at once, and the
+     * call leaves Telecom; Dart hangs up on the phone. */
+    fun hangUp(id: String, info: Map<String, String>) {
+        notifications.cancel(id)
+        // A pushed call not listed yet: the hang-up goes to the phone once it lists the call.
+        val held = info["call"]?.let(telecom::pressHangUp) ?: false
+        if (!held) native.notificationAction(id, LinkNotifications.HANGUP, null, info)
     }
 
     /** The call notification answered from here (接听), whose audio is about to start. */

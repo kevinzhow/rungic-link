@@ -5,6 +5,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'src/app/background_care.dart';
 import 'src/app/call_center.dart';
+import 'src/app/floating_window.dart';
 import 'src/app/phones.dart';
 import 'src/app/push_registration.dart';
 import 'src/app/recent_calls.dart';
@@ -17,6 +18,7 @@ import 'src/protocol/identity.dart';
 import 'src/protocol/phone_link.dart';
 import 'src/protocol/store.dart';
 import 'src/ui/app.dart';
+import 'src/ui/float_window.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -57,6 +59,12 @@ Future<void> main() async {
   );
   await discovery.start();
   await phones.start();
+  if (can.floatingWindow) FloatingWindow(native, phones);
   runApp(RungicLinkApp(services: services));
   await native.showWindow();
 }
+
+/// The floating window over other apps (Android, OverlayWindow.kt): an engine of its own that only
+/// draws, started when there is something to show.
+@pragma('vm:entry-point')
+void overlayMain() => runApp(const FloatWindow());

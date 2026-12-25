@@ -49,6 +49,16 @@ class MainActivity : FlutterActivity() {
         handle(intent)
     }
 
+    override fun onStart() {
+        super.onStart()
+        app.overlay.linkOnScreen(true)
+    }
+
+    override fun onStop() {
+        app.overlay.linkOnScreen(false)
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
         app.activityResumed(this, true)
@@ -83,7 +93,7 @@ class MainActivity : FlutterActivity() {
                 val forward = { app.native.notificationAction(press.id, press.action, null, press.info) }
                 press.info["call"]?.let { app.telecom.pressAnswer(it, forward) } ?: forward()
             }
-            LinkNotifications.OPEN -> app.native.notificationAction(press.id, press.action, null, press.info)
+            LinkNotifications.OPEN, LinkNotifications.OPEN_CALL -> app.native.notificationAction(press.id, press.action, null, press.info)
         }
     }
 

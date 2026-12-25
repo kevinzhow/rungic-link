@@ -222,9 +222,21 @@ class SmsCenter extends ChangeNotifier {
         title: name == null ? sender : '$sender · $name',
         body: message.text,
         info: {'address': message.address, 'phone': ?phone},
+        sender: sender,
       ));
     }
     unawaited(refresh());
+  }
+
+  /// The conversation the person has on view (the SMS page, while Link is on screen); its texts need
+  /// no floating window any more. One that could not be read, the phone still being away (a tap on
+  /// a pushed text), is read once the phone is back.
+  String? get viewing => _viewing;
+  String? _viewing;
+  set viewing(String? address) {
+    if (_viewing == address) return;
+    _viewing = address;
+    if (address != null) unawaited(native.conversationOpened(link.phone?.id, address));
   }
 
   /// A conversation a tap on its notification asked to show; the SMS page takes it
@@ -278,6 +290,7 @@ class SmsCenter extends ChangeNotifier {
     switch (link.status) {
       case LinkStatus.online:
         unawaited(refresh());
+        if (_viewing case final address? when !conversations.containsKey(address)) unawaited(open(address));
       case LinkStatus.unpaired:            // the phone was removed: its messages go with it
         threads = const [];
         conversations.clear();

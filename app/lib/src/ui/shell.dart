@@ -5,6 +5,7 @@ import 'package:rungic_ui/rungic_ui.dart';
 
 import '../app/phones.dart';
 import '../protocol/models.dart';
+import '../platform/native.dart';
 import '../protocol/phone_link.dart';
 import '../protocol/wire.dart';
 import 'app.dart';
@@ -68,6 +69,7 @@ class _LinkShellState extends State<LinkShell> {
   bool get _panel => s.capabilities.menuBar;
   late Section? _section = widget.initial ?? (_panel ? null : Section.sms);
   StreamSubscription<void>? _hidden;
+  StreamSubscription<NotificationAction>? _calls;
 
   /// The pair page is out for 添加手机.
   bool _adding = false;
@@ -86,6 +88,8 @@ class _LinkShellState extends State<LinkShell> {
     s.phones.addListener(_phonesChanged);
     s.phones.activity.addListener(_activity);
     _hidden = s.native.windowHidden.listen((_) => _toPanel());
+    // The floating window's call in progress was tapped (Android): back to the call's page.
+    _calls = s.native.notificationActions.where((a) => a.action == 'openCall').listen((_) => _callOpening());
     _back = AppLifecycleListener(onResume: () => s.phones.catchUp());
     _publishStatus();
   }
@@ -95,6 +99,7 @@ class _LinkShellState extends State<LinkShell> {
     s.phones.removeListener(_phonesChanged);
     s.phones.activity.removeListener(_activity);
     unawaited(_hidden?.cancel());
+    unawaited(_calls?.cancel());
     _back.dispose();
     super.dispose();
   }
@@ -134,6 +139,12 @@ class _LinkShellState extends State<LinkShell> {
     if (s.phones.opening == null || !mounted) return;
     Navigator.of(context).popUntil((route) => route.isFirst);
     if (_section != Section.sms) _open(Section.sms);
+  }
+
+  void _callOpening() {
+    if (!mounted) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    _open(Section.calls);
   }
 
   void _open(Section section) {

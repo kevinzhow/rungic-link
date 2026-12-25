@@ -153,6 +153,7 @@ class LinkService : Service() {
         fun setCall(context: Context, ongoing: OngoingCall?) {
             if (call == ongoing) return
             call = ongoing
+            (context.applicationContext as LinkApplication).overlay.going(ongoing)
             val service = running
             if (service != null) service.enterForeground() else if (ongoing != null) start(context, "call")
         }

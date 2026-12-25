@@ -26,11 +26,16 @@ import android.os.Bundle
  * Presses go back to Dart as `notificationAction {id, action, text?, info}`: `reply` and `hangup`
  * through [NotificationActionReceiver] (no activity), `answer` and `open` (a tap on the
  * notification) by opening MainActivity, which forwards them.
+ *
+ * While the floating window shows a text or a ringing call (LinkOverlay), its notification is
+ * posted `quiet`: the same, with its sound, in the shade, but on a channel of default importance, so
+ * Android does not pop it up a second time (heads-up needs IMPORTANCE_HIGH:
+ * https://developer.android.com/develop/ui/views/notifications/channels#importance).
  */
-class LinkNotifications(private val context: Context) {
+class LinkNotifications(private val context: Context, private val withdrawn: (id: String) -> Unit = {}) {
     private val manager = context.getSystemService(NotificationManager::class.java)
 
-    private class Posted(val kind: String, val title: String, val body: String, val info: Map<String, String>)
+    private class Posted(val kind: String, val title: String, val body: String, val info: Map<String, String>, val quiet: Boolean)
 
     /** What this process posted, to post an SMS again after a reply (Android needs that to stop the
      * reply field's spinner). */
@@ -65,11 +70,12 @@ class LinkNotifications(private val context: Context) {
     /**
      * [kind] `sms` (a text Dart shows, with 回复), `push-sms` (a text from a push, shown as iOS's
      * notification service shows it: [subtitle] under the title, no 回复), `call`, or anything else
-     * (其他).
+     * (其他). [quiet]: the floating window shows it, no heads-up as well.
      */
     fun notify(id: String, kind: String, title: String, body: String, info: Map<String, String>, replied: String? = null,
-               subtitle: String? = null) {
-        val channel = when (kind) { "sms", "push-sms" -> SMS; "call" -> CALL; else -> GENERAL }
+               subtitle: String? = null, quiet: Boolean = false) {
+        val loud = when (kind) { "sms", "push-sms" -> SMS; "call" -> CALL; else -> GENERAL }
+        val channel = if (quiet) quietly(loud) else loud
         val builder = Notification.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_stat_phone)
             .setContentTitle(title)
@@ -120,19 +126,38 @@ class LinkNotifications(private val context: Context) {
         // The ringtone repeats until the call is answered, refused or withdrawn.
         if (kind == "call") notification.flags = notification.flags or Notification.FLAG_INSISTENT
         manager.notify(id, NOTIFICATION_ID, notification)
-        posted[id] = Posted(kind, title, body, info)
+        posted[id] = Posted(kind, title, body, info, quiet)
     }
 
     fun cancel(id: String) {
         manager.cancel(id, NOTIFICATION_ID)
         posted.remove(id)
+        withdrawn(id)
+    }
+
+    /**
+     * The channel beside [loud] that sounds the same but never pops up, made when first needed.
+     * Where the person has turned [loud] itself down or off, that stands.
+     */
+    private fun quietly(loud: String): String {
+        val like = manager.getNotificationChannel(loud) ?: return loud
+        if (like.importance < NotificationManager.IMPORTANCE_HIGH) return loud
+        val id = "$loud-overlay"
+        manager.createNotificationChannel(NotificationChannel(id, "${like.name}（悬浮窗显示时）", NotificationManager.IMPORTANCE_DEFAULT).apply {
+            description = "悬浮窗已经显示的${like.name}：照样响，只是不再另外弹出。"
+            setSound(like.sound, like.audioAttributes)
+            enableVibration(like.shouldVibrate())
+            vibrationPattern = like.vibrationPattern
+            lockscreenVisibility = like.lockscreenVisibility
+        })
+        return id
     }
 
     /** After a reply from the notification: post it again showing the text sent (or drop it when
      * this process did not post it). */
     fun replied(id: String, text: String) {
         val known = posted[id] ?: return cancel(id)
-        notify(id, known.kind, known.title, known.body, known.info, replied = text)
+        notify(id, known.kind, known.title, known.body, known.info, replied = text, quiet = known.quiet)
     }
 
     /** 挂断 for [id]'s call, also on the call in progress (LinkService's notification). */
@@ -150,9 +175,13 @@ class LinkNotifications(private val context: Context) {
             .putExtra(EXTRA_ACTION, action)
             .putExtra(EXTRA_INFO, Bundle().apply { info.forEach { (key, value) -> putString(key, value) } })
 
-    private fun activity(id: String, kind: String, action: String, info: Map<String, String>): PendingIntent {
-        val intent = target(Intent(context, MainActivity::class.java), id, kind, action, info)
+    /** Opens Link with [action] pressed, as the notification does; the floating window starts it itself. */
+    fun openIntent(id: String, kind: String, action: String, info: Map<String, String>): Intent =
+        target(Intent(context, MainActivity::class.java), id, kind, action, info)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+
+    private fun activity(id: String, kind: String, action: String, info: Map<String, String>): PendingIntent {
+        val intent = openIntent(id, kind, action, info)
         return PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 
@@ -179,6 +208,9 @@ class LinkNotifications(private val context: Context) {
         const val ANSWER = "answer"
         const val HANGUP = "hangup"
         const val OPEN = "open"
+
+        /** The floating window's call in progress was tapped: Link at the call's page. */
+        const val OPEN_CALL = "openCall"
 
         /** The call screen opened by Android itself (no press: nothing goes to Dart). */
         const val FULL_SCREEN = "fullScreen"
@@ -207,14 +239,9 @@ class NotificationActionReceiver : BroadcastReceiver() {
                 val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(LinkNotifications.KEY_TEXT)?.toString()
                 app.native.notificationAction(press.id, press.action, text, press.info)
                 app.notifications.replied(press.id, text.orEmpty())
+                press.info["address"]?.let { app.overlay.opened(press.info["phone"], it) }
             }
-            LinkNotifications.HANGUP -> {
-                // The ringing stops at once, and the call leaves Telecom; Dart hangs up on the phone.
-                app.notifications.cancel(press.id)
-                // A pushed call not listed yet: the hang-up goes to the phone once it lists the call.
-                val held = press.info["call"]?.let(app.telecom::pressHangUp) ?: false
-                if (!held) app.native.notificationAction(press.id, press.action, null, press.info)
-            }
+            LinkNotifications.HANGUP -> app.hangUp(press.id, press.info)
         }
     }
 }

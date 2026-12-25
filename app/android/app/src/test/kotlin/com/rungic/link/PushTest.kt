@@ -60,9 +60,9 @@ class PushMessagesTest {
     @Test
     fun aTextIsShownAsTheIPhoneShowsIt() {
         // A contact: the name as title, the number under it (iOS: title and subtitle).
-        assertEquals(PushMessage.Text("招商银行", "95555", "您的验证码是 731905"),
+        assertEquals(PushMessage.Text("招商银行", "95555", "您的验证码是 731905", from = "95555"),
                      PushMessages.read(data("kind" to "sms", "count" to "1", "sealed" to SEALED_NAMED_TEXT), SECRET))
-        assertEquals(PushMessage.Text("106900", null, "hi"),
+        assertEquals(PushMessage.Text("106900", null, "hi", from = "106900"),
                      PushMessages.read(data("kind" to "sms", "count" to "1", "sealed" to SEALED_TEXT), SECRET))
         // Cannot be opened: what the relay sends iOS.
         assertEquals(PushMessage.Text("Rungic Link", null, "新短信"),

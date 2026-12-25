@@ -20,9 +20,10 @@ package com.rungic.link
  */
 class CallPlan(private val settleMs: Long = SETTLE_MS, private val pushWaitMs: Long = PUSH_WAIT_MS) {
     /** One call from Flutter's list: only live calls are listed. [phone]: with several phones
-     * paired, the name of the phone it is on (the ringing notification says it); null with one. */
+     * paired, the name of the phone it is on (the ringing notification says it); null with one.
+     * [since]: when it connected (wall-clock ms), for the floating window's time. */
     data class Call(val id: String, val number: String, val state: String, val incoming: Boolean, val here: Boolean,
-                    val phone: String? = null) {
+                    val phone: String? = null, val since: Long? = null) {
         val ringing: Boolean get() = state == "ringing"
         val active: Boolean get() = state == "active"
     }
@@ -287,6 +288,7 @@ class CallPlan(private val settleMs: Long = SETTLE_MS, private val pushWaitMs: L
                 incoming = map["incoming"] as? Boolean ?: true,
                 here = map["here"] as? Boolean ?: false,
                 phone = map["phone"] as? String,
+                since = (map["since"] as? Number)?.toLong(),
             )
         }
     }

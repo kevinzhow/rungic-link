@@ -87,8 +87,11 @@ class LinkPush(private val app: LinkApplication) {
             }
             is PushMessage.Text -> {
                 texts += 1
-                app.notifications.notify("sms-push-${System.currentTimeMillis()}-$texts", "push-sms",
-                                         message.title, message.body, emptyMap(), subtitle = message.subtitle)
+                val now = System.currentTimeMillis()
+                val id = "sms-push-$now-$texts"
+                val shown = app.overlay.text(id, message.title, message.body,
+                                             listOfNotNull(message.from?.let { "address" to it }).toMap(), now)
+                app.notifications.notify(id, "push-sms", message.title, message.body, emptyMap(), subtitle = message.subtitle, quiet = shown)
             }
             PushMessage.Unknown -> Log.w(TAG, "an FCM message this build does not know: kind ${data["kind"]}")
         }
