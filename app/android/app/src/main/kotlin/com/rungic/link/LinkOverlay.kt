@@ -35,8 +35,8 @@ class LinkOverlay(private val app: LinkApplication, engines: FlutterEngineGroup)
     private val plan = OverlayPlan()
     private val main = Handler(Looper.getMainLooper())
     private val prefs = app.getSharedPreferences("link-overlay", Context.MODE_PRIVATE)
-    private val calls = OverlayWindow(app, engines, "call", ::press)
-    private val texts = OverlayWindow(app, engines, "texts", ::press).also { it.avoid = calls }
+    private val calls = OverlayWindow(app, engines, "call", ::press, ::hold)
+    private val texts = OverlayWindow(app, engines, "texts", ::press, ::hold).also { it.avoid = calls }
     private val tick = Runnable { step { } }
 
     init { calls.moved = texts::relayout }
@@ -82,6 +82,9 @@ class LinkOverlay(private val app: LinkApplication, engines: FlutterEngineGroup)
     /** The conversation is open in Link, or was answered on its notification. */
     fun opened(phone: String?, address: String) = step { plan.opened(phone, address) }
 
+    /** The first phone was paired or the last one removed (LinkService.kept): without one there is no window. */
+    fun pairedChanged() = step { }
+
     fun linkOnScreen(shown: Boolean) = step { plan.linkOnScreen = shown }
 
     // ---- Carrying it out ----
@@ -90,6 +93,7 @@ class LinkOverlay(private val app: LinkApplication, engines: FlutterEngineGroup)
 
     private fun <T> step(change: () -> T): T {
         plan.allowed = on && granted
+        plan.paired = LinkService.kept(app)
         plan.inUse = power.isInteractive && !keyguard.isKeyguardLocked
         plan.restMs = accessibility.getRecommendedTimeoutMillis(OverlayPlan.REST_MS.toInt(),
             AccessibilityManager.FLAG_CONTENT_TEXT or AccessibilityManager.FLAG_CONTENT_CONTROLS).toLong()
@@ -116,6 +120,16 @@ class LinkOverlay(private val app: LinkApplication, engines: FlutterEngineGroup)
         main.removeCallbacks(tick)
         plan.nextChange(now())?.let { main.postDelayed(tick, (it - now()).coerceAtLeast(0)) }
         watch(plan.busy)
+    }
+
+    /**
+     * A window came into sight. It only shows; what keeps the link is LinkService, which must run
+     * for as long. Usually it does; where its start was refused from the background, the window
+     * itself allows it now (SYSTEM_ALERT_WINDOW, on Android 15+ with an overlay visible:
+     * https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start).
+     */
+    private fun hold() {
+        if (plan.wantsService(LinkService.isRunning, now())) LinkService.start(app, "window")
     }
 
     private fun mark(phone: OverlayPlan.Phone?): Map<String, Any?> = mapOf("phone" to phone?.name, "color" to phone?.color)

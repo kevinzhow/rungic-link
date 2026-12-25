@@ -54,6 +54,19 @@ class OverlayPlan {
             }
         }
 
+    /**
+     * A phone is paired (LinkService.kept), so LinkService runs. Without it nothing holds the link:
+     * a window alone keeps neither the process nor its network once the screen is locked.
+     */
+    var paired = true
+        set(value) {
+            field = value
+            if (!value) {
+                texts.clear()
+                ring = null
+            }
+        }
+
     /** Link itself is on screen: it shows these things itself. */
     var linkOnScreen = false
 
@@ -67,10 +80,10 @@ class OverlayPlan {
     private var listed: Map<String, CallPlan.Call> = emptyMap()
     private var phones: List<Phone> = emptyList()
 
-    private val visible: Boolean get() = allowed && inUse && !linkOnScreen
+    private val visible: Boolean get() = allowed && paired && inUse && !linkOnScreen
 
     /** Something is waiting or going on (whether or not it can be shown now). */
-    val busy: Boolean get() = allowed && (texts.isNotEmpty() || ring != null || going != null)
+    val busy: Boolean get() = allowed && paired && (texts.isNotEmpty() || ring != null || going != null)
 
     /**
      * A text came. True when the window shows it now, so its notification need not pop up as well.
@@ -78,7 +91,7 @@ class OverlayPlan {
      * screen it is Link's to show.
      */
     fun text(text: Text, now: Long): Boolean {
-        if (!allowed || linkOnScreen) return false
+        if (!allowed || !paired || linkOnScreen) return false
         texts.removeAll { it.id == text.id }
         texts += known(text)
         if (!visible || ring != null) return false
@@ -164,6 +177,12 @@ class OverlayPlan {
         }
         return View(call, text)
     }
+
+    /**
+     * A window shows and LinkService does not run (Android refused its start from the background):
+     * it is started again, now that the window allows it.
+     */
+    fun wantsService(running: Boolean, now: Long): Boolean = !running && view(now) != View(null, null)
 
     private fun phoneOf(ring: Ring): Phone? =
         if (ring.phone != null) phones.firstOrNull { it.name == ring.phone } else phones.singleOrNull()

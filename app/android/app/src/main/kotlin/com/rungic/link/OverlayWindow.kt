@@ -54,6 +54,8 @@ class OverlayWindow(
     private val engines: FlutterEngineGroup,
     private val name: String,
     private val press: (what: String, id: String?) -> Unit,
+    /** Something has come into sight. */
+    private val seen: () -> Unit,
 ) {
     /** Where the window goes: [TOP] a card under the status bar, [EDGE] at a side, draggable. */
     enum class At { TOP, EDGE }
@@ -229,6 +231,7 @@ class OverlayWindow(
             layout(shown)
             Log.i(TAG, "$name: ${content["kind"]} shown ${SystemClock.elapsedRealtime() - askedAt} ms after it was asked for, " +
                 "${shown.params.width}x${shown.params.height} at ${shown.params.x},${shown.params.y}")
+            seen()
         } }
     }
 

@@ -97,6 +97,8 @@ class LinkService : Service() {
         private var microphone = false
         private var call: OngoingCall? = null
 
+        val isRunning: Boolean get() = running != null
+
         /** The call in progress here, as the notification shows it. */
         val ongoing: OngoingCall? get() = call
         private var title = ""
@@ -113,6 +115,7 @@ class LinkService : Service() {
             if (kept != keptKnown) {
                 keptKnown = kept
                 prefs(context).edit().putBoolean(KEY_KEPT, kept).apply()
+                (context.applicationContext as LinkApplication).overlay.pairedChanged()
             }
             val service = running
             when {

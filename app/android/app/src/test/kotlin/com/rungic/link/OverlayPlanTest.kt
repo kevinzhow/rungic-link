@@ -57,6 +57,37 @@ class OverlayPlanTest {
         assertEquals(OverlayPlan.View(null, null), plan.view(0))
     }
 
+    @Test fun `a window without the service asks for it, whatever it shows`() {
+        val plan = plan()
+        val rested = OverlayPlan.REST_MS
+        assertFalse("no window", plan.wantsService(running = false, now = 0))
+        plan.text(text("a"), 0)
+        assertTrue("a card", plan.wantsService(running = false, now = 0))
+        assertFalse(plan.wantsService(running = true, now = 0))
+        assertTrue("the count", plan.wantsService(running = false, now = rested))
+        plan.inUse = false
+        assertFalse("locked: no window; the next one asks", plan.wantsService(running = false, now = rested))
+        plan.inUse = true
+        plan.closeAll()
+        plan.going("1", "10086")
+        assertTrue("a call in progress", plan.wantsService(running = false, now = rested))
+        plan.going(null, "")
+        assertFalse("the call is over", plan.wantsService(running = false, now = rested))
+    }
+
+    @Test fun `with no phone paired the service does not run and nothing shows`() {
+        val plan = plan(g100, pixel)
+        plan.text(text("a", phone = null), 0)
+        plan.going("1", "10086")
+        plan.paired = false
+        assertEquals(OverlayPlan.View(null, null), plan.view(0))
+        assertFalse("a push after the last phone was removed", plan.text(text("b", phone = null), 0))
+        assertFalse(plan.ring(Ring("call-2", "2", "10086", null)))
+        assertFalse(plan.busy)
+        plan.paired = true
+        assertNull("nothing kept from before", plan.view(0).text)
+    }
+
     @Test fun `texts stack, the newest on top`() {
         val plan = plan()
         plan.text(text("a"), 0)

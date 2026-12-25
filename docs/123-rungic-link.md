@@ -694,6 +694,7 @@ Kevin：“edge to edge 兼容没做好”。Android 15 起，targetSdk 35 的�
 - **不弹两次**：窗口显示这条短信或来电时，它的通知改发到“短信（悬浮窗显示时）”“来电（悬浮窗显示时）”两个渠道（重要性“默认”：有声音、在通知栏里、不弹出；第一次用到时照抄原渠道的铃声和振动）。窗口没显示时走原来的渠道。来电铃声照样一直响。
 - **在卡片上接听**：允许过麦克风就在原地接，不打开 Link，通话小窗接着出来；没允许过就打开 Link 去问。
 - **实时连接和推送一样**，界面没开、进程是推送拉起来的也一样。几台手机时，推送不说是哪台的短信（125 §13），那张卡片不写手机名；一台时就是它。
+- **窗口在，常驻服务就在**：悬浮窗只管显示，锁屏后留不住进程和网络；留住连接的是 `LinkService`，只要配着手机它就一直在前台，和窗口开着、缩成小条、通话结束、从最近任务里去掉都无关。它从后台启动被系统拒绝过时（不是高优先级的推送），窗口一露出来就再启动一次（`LinkOverlay.hold`，这时系统允许）。一台手机都没配时服务不跑，窗口也不显示，等着的卡片清掉。
 - **短信内容只在内存里**：不写进磁盘。进程没了窗口就没了，不会自己回来；通知还在。
 
 ### 代码位置
@@ -709,7 +710,7 @@ Kevin：“edge to edge 兼容没做好”。Android 15 起，targetSdk 35 的�
 - **窗口每次都拆掉，引擎留着**：窗口只在有东西显示时存在；引擎第一次用到时启动，之后暂停、不留内容、不再结束。原因是量出来的：Flutter 3.47.9 每启动、结束一个画过文字的引擎，原生堆就多约 0.6 MB（只跑引擎）到 1.2 MB（带窗口）不还，40 次还在直线涨，`send-trim-memory` 也要不回来。每条短信一个引擎，进程会一直变大。留着引擎后 16 个窗口前后原生堆是 36.1 MB 和 36.1 MB。推测和每次启动都重设共用的字体集合有关（`engine.cc` 的 `SetupDefaultFontManager`），没有证实。
 - **窗口和画出来的一样大**，旁边的触摸归下面的应用。Android 12 起，触摸不能穿过不透明度高于 0.8 的别家窗口（<https://developer.android.com/about/versions/12/behavior-changes-all#untrusted-touch-events>），所以不能开一个大的透明窗口。阴影那圈（四周 8 到 32 dp）属于窗口，点在上面到不了下面的应用。
 - 窗口不拿焦点（`FLAG_NOT_FOCUSABLE`，<https://developer.android.com/reference/android/view/WindowManager.LayoutParams>），下面应用的键盘不受影响。
-- 从后台打开 Link 的页面靠的是 `SYSTEM_ALERT_WINDOW` 的例外：<https://developer.android.com/guide/components/activities/background-starts>。前台服务从后台启动也有同样的例外，Android 15 起还要窗口正显示着（<https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start>）；这里没有用它，服务还是靠原来那几条启动。
+- 从后台打开 Link 的页面靠的是 `SYSTEM_ALERT_WINDOW` 的例外：<https://developer.android.com/guide/components/activities/background-starts>。前台服务从后台启动也有同样的例外，Android 15 起还要窗口正显示着（<https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start>）；服务平时靠原来那几条启动，只在被拒绝过时用到它。
 - Google Play：特殊权限要引导用户去系统设置页开，并且是商店说明里写到的功能需要的（<https://support.google.com/googleplay/android-developer/answer/16558241>）。所以商店说明里要写到悬浮窗；没找到针对这个权限的单独申报表。
 
 ### 在模拟器上看过的（2026-12-25 15:50–16:40 UTC，build-host，x86_64，release 包，替身网关）
@@ -724,6 +725,7 @@ Kevin：“edge to edge 兼容没做好”。Android 15 起，targetSdk 35 的�
 - 推送：进程结束（不是强行停止）、和网关的连接切断，网关用 adb 发 FCM 的广播：进程被拉起，卡片和小条都出来，界面没开过（`162331Z-push-text.png`、`162340Z-push-pill.png`）；重新连上后同一条短信不多算一次。推送来的来电在卡片上接听，通话接通、麦克风没被静音（`162505Z`–`162512Z-push-*.png`）。
 - 两台手机：卡片和来电写对了手机和颜色，接听、挂断只到那一台；打开 Pixel 9 的会话，只去掉它的卡片（`163422Z`–`163454Z-two-*.png`）。
 - API 30（三键导航）：五种样子、拖动、横屏避开侧面的导航栏（`164016Z`–`164044Z-a30-*.png`）。进程被 `kill -9`、由系统重新拉起后在卡片上接听，`curCapability` 有麦克风、`RECORD_AUDIO` 在用（`164154Z-a30-restarted-call.png`）。Android 11 的“设置”应用整个不许悬浮窗盖在上面。
+- 常驻服务（API 36，17:00–17:07 UTC）：短信开着、小条、响铃、通话中、通话结束、从最近任务里去掉之后，`LinkService` 都是 `isForeground=true`。普通优先级的推送拉起进程时系统连着拒绝启动服务，窗口出来后服务起来；窗口在时停掉服务，再展开小条，日志里 `start (window)`（改之前服务一直没有）。锁屏（有 PIN）、强制深度 Doze、没有电池豁免、网关不发推送：5 条短信 5 条都从连接上收到。移除唯一的手机：服务和窗口都没了。
 - 内存（API 30，刚启动的进程，两次）：没显示过 99.0 MB（PSS），显示时 102.7 MB，关掉后 102.4–102.7 MB。
 - 从事情发生到看得见：进程里第一次 0.5–1.4 秒，之后多在 0.2–0.6 秒；推送拉起的进程第一次 1.6 秒（来电）、3.7 秒（短信，两个引擎一起冷启动）。
 
