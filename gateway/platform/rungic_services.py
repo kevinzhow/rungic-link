@@ -107,6 +107,16 @@ def through_link(path, name, timeout):
     return sock
 
 
+def _connect_tcp(port, timeout):
+    sock = socket.create_connection((HOST, port), timeout=timeout)
+    try:
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    except BaseException:
+        sock.close()
+        raise
+    return sock
+
+
 def connect(name, timeout, uid=None, refused='unexpected service identity', port=None):
     """A socket connected to the service `name` (its abstract socket name), ready for its protocol.
     uid: the server's uid required under root 授权 (None: not checked); `refused` is the message of
@@ -116,7 +126,7 @@ def connect(name, timeout, uid=None, refused='unexpected service identity', port
     if port is not None:
         if secret is None:
             raise PermissionError(f'{name}: no services token for 127.0.0.1:{port}')
-        sock = socket.create_connection((HOST, port), timeout=timeout)
+        sock = _connect_tcp(port, timeout)
         try:
             handshake(sock, secret, name)
         except BaseException:
@@ -134,7 +144,7 @@ def connect(name, timeout, uid=None, refused='unexpected service identity', port
             raise
         return sock
     if secret is not None:
-        sock = socket.create_connection((HOST, PORTS[name]), timeout=timeout)
+        sock = _connect_tcp(PORTS[name], timeout)
         try:
             handshake(sock, secret, name)
         except BaseException:

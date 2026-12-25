@@ -264,3 +264,63 @@ def test_the_ports_and_names_are_the_android_sides():
     screen = (src / 'plasma/AndroidScreen.java').read_text()
     assert 'SCID=0x72756e67' in screen and 'String.format("scrcpy_%08x",SCID)' in screen
     assert "SOCKET = 'scrcpy_72756e67'" in (ROOT / 'gateway/platform/rungic-android-host').read_text()
+
+
+def test_tcp_service_sockets_enable_tcp_nodelay(token_file, monkeypatch):
+    """Both forwarded-port and token-mode loopback TCP connections disable Nagle's algorithm."""
+    monkeypatch.delenv(services.LINK_ENV, raising=False)
+    port = Port(real_service(TOKEN, NAME))
+    on(monkeypatch, NAME, port)
+    with services.connect(NAME, 5) as sock:
+        assert sock.family == socket.AF_INET
+        assert sock.getsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY) != 0
+        sock.sendall(b'{"op": "status"}\n')
+        assert exactly(sock, 13) == b'{"ok": true}\n'
+    assert port.done()['admitted'] is True
+
+    forwarded = Port(real_service(TOKEN, 'scrcpy_72756e67'))
+    with services.connect('scrcpy_72756e67', 5, port=forwarded.port) as sock:
+        assert sock.family == socket.AF_INET
+        assert sock.getsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY) != 0
+        sock.sendall(b'video\n')
+        assert exactly(sock, 13) == b'{"ok": true}\n'
+    assert forwarded.done()['admitted'] is True
+
+
+def test_unix_service_sockets_stay_unaffected_by_tcp_nodelay(tmp_path, monkeypatch):
+    """Abstract UNIX sockets and phone-link UNIX sockets stay AF_UNIX and never fail with ENOPROTOOPT."""
+    monkeypatch.delenv(services.TOKEN_FILE_ENV, raising=False)
+    monkeypatch.delenv(services.LINK_ENV, raising=False)
+    abstract_name = 'rungic-nodelay-test-' + uuid.uuid4().hex
+    abstract_srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    abstract_srv.bind('\0' + abstract_name)
+    abstract_srv.listen(2)
+    try:
+        with services.connect(abstract_name, 5, uid=os.getuid()) as sock:
+            assert sock.family == socket.AF_UNIX
+    finally:
+        abstract_srv.close()
+
+    link_path = tmp_path / 'phone-link.sock'
+    link_srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    link_srv.bind(str(link_path))
+    link_srv.listen(2)
+
+    def serve_link():
+        conn, _ = link_srv.accept()
+        with conn:
+            line = b''
+            while not line.endswith(b'\n'):
+                part = conn.recv(1)
+                if not part:
+                    break
+                line += part
+            conn.sendall(b'{"ok": true}\n')
+        link_srv.close()
+
+    thread = threading.Thread(target=serve_link, daemon=True)
+    thread.start()
+    monkeypatch.setenv(services.LINK_ENV, str(link_path))
+    with services.connect(NAME, 5) as sock:
+        assert sock.family == socket.AF_UNIX
+    thread.join(5)
