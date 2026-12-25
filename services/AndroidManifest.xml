@@ -1,0 +1,6 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- rungic-services.apk (build-apk.sh): classes only, run with CLASSPATH=<apk> app_process and never
+     installed, so no components and no permissions. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.rungic.services">
+  <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="35" />
+</manifest>
