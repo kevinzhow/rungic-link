@@ -84,3 +84,39 @@ jobs:
             { yes || :; } | "$sdk/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" > /dev/null
           fi
           services/build-apk.sh
+
+  helper:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - id: fvm
+        run: echo "flutter=$(jq -r .flutter helper/.fvmrc)" >> "$GITHUB_OUTPUT"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ steps.fvm.outputs.flutter }}
+          channel: stable
+      - name: flutter test
+        working-directory: helper
+        run: flutter test
+      - name: Kotlin unit tests (android/app/src/test)
+        working-directory: helper
+        run: |
+          # local.properties and the Gradle wrapper, as `flutter build apk` makes them.
+          flutter build apk --config-only
+          cd android && ./gradlew --no-daemon :app:testDebugUnitTest
+      - name: helper/build-apk.sh
+        run: |
+          # As in job "services": platforms;android-36 and a build-tools with aapt2, d8, aidl and zipalign.
+          sdk=$ANDROID_HOME
+          have_bt=
+          for bt in "$sdk"/build-tools/*; do
+            if [ -x "$bt/aapt2" ] && [ -x "$bt/d8" ] && [ -x "$bt/aidl" ] && [ -x "$bt/zipalign" ]; then have_bt=$bt; fi
+          done
+          if [ ! -f "$sdk/platforms/android-36/android.jar" ] || [ -z "$have_bt" ]; then
+            { yes || :; } | "$sdk/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+          fi
+          helper/build-apk.sh
