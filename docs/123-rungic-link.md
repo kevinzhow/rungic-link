@@ -235,7 +235,7 @@ RemoteSurface 的可选 UDP 视频在这条路上不可用，v1 只走 TCP。
 ### 代码与测试
 
 - 网关：`gateway/rungic_link/phone_link.py`（rl-phone ALPN、服务链路、手机上的配对确认）；`gateway.py`（`RUNGIC_PHONE_LINK`、`phoneLink`、能力与屏）；`backends.py`（数据线与画面尺寸）；`pairing.py`（由谁确认配对）。
-- `gateway/tests/test_phone_link.py`：在 127.0.0.1 的真实 TLS 1.3 上，用 Python 写的助手替身登记、交令牌、保持控制连接、转发服务；配对、暂停、顶替、电脑离开；证书只在自己的 ALPN 上算数；移除手机；不设变量时没有这一切。经 Rungic 自己的客户端走服务链路的端到端那一条要 `RUNGIC_SRC` 指向服务链路已有网关模式的 Rungic 检出，没有时跳过。
+- `gateway/tests/test_phone_link.py`：在 127.0.0.1 的真实 TLS 1.3 上，用 Python 写的助手替身登记、交令牌、保持控制连接、转发服务；配对、暂停、顶替、电脑离开；证书只在自己的 ALPN 上算数；移除手机；不设变量时没有这一切。经 Rungic 自己的客户端（网关自带的副本，`gateway/platform/`）走服务链路的端到端那一条也在这里。
 - `gateway/tests/test_rungic_link.py`：能力与屏、数据线与画面尺寸、电脑离开时立即结束配对。`app/test/gateway_mode_test.dart`：状态行与断开提示、不带 `phoneLink` 的网关照旧、`phoneLink` 的宽松读法。
 - `rungic-gateway` 自己的测试在 Rungic。
 - 本篇不记网关模式的实机验收：没写明验过的，不能据本篇宣称可用。
@@ -248,7 +248,8 @@ RemoteSurface 的可选 UDP 视频在这条路上不可用，v1 只走 TCP。
 
 - `gateway/rungic_link/`（Python 标准库，手机容器的 Python 没有 `cryptography`；远程桌面期间保持亮屏另用手机上的 python3-dbus，没有时只是不保持）：`protocol.py`（帧、错误码、ALPN 与能力）、`identity.py`（§1 身份与 `peers.json`）、`pairing.py`（§4 配对与 `Confirmer` 接口）、`backends.py`（现有接口）、`events.py`（推送来源）、`gateway.py`（TLS 服务、ALPN 分派、rl-ctl/rl-audio/rl-rdp、本机控制 socket）、`cli.py`（`rungic-link` 命令）、`client.py`（参考客户端 `rungic-link-client`）。
 - 启动脚本 `gateway/bin/rungic-link`、`rungic-link-client`，用户服务 `gateway/systemd/rungic-link.service`。Rungic 用本仓库的 `gateway/install.sh` 把它们装进 rungic-agent-screen 包（`/usr/bin`、`/usr/lib/rungic-link`、`/usr/lib/systemd/user`；包依赖有 `openssl`），装的是 Rungic 的 `packages/rungic-link/recipe.json` 固定的提交（拆仓前由 Rungic 的 `agent/workspace/CMakeLists.txt` 装到同样的位置）。
-- 复用：设备状态读平台桥 `status`（电量、充电、网络）和设备后台 `telephony state`（信号），短信走 `AndroidSmsBridge`（`op: sms`，与 `rungic-sms` 同一条 `rungic_platform_transport` 路径），通话走语音助理的 `cellular_audio`（`/usr/lib/rungic-voice-agent`，连 CallDaemon 并核对其 uid 0；没装时电话请求回 `unavailable`），远程桌面读 `rungic-remote` 的 `host.json` 与证书。
+- 复用：设备状态读平台桥 `status`（电量、充电、网络）和设备后台 `telephony state`（信号），短信走 `AndroidSmsBridge`（`op: sms`，与 `rungic-sms` 同一条 `rungic_platform_transport` 路径），通话走语音助理的 `cellular_audio`（连 CallDaemon 并核对其 uid 0），远程桌面读 `rungic-remote` 的 `host.json` 与证书。
+- `rungic_platform_transport`、`rungic_services`、`cellular_audio` 和 Android 屏的 Host `rungic-android-host` 是从 Rungic 原样拷来的副本，在 `gateway/platform/`（`install.sh` 装到 `/usr/lib/rungic-link/platform/`），网关先从这里载入；测试是 Rungic 的那几个，在 `gateway/tests/test_rungic_services.py`、`test_cellular_audio.py`、`test_rungic_android_host.py`。
 
 ### 运行
 

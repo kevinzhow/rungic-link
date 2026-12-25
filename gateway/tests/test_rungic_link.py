@@ -891,7 +891,6 @@ def raw_pair(client, where, commit=None, reveal=None):
 
 # covers: desktop.rungic-link/E1 desktop.rungic-link/E2
 # covers[consumer]: iface:platform-bridge iface:telephony iface:device-backend
-@rungic.needs                  # Rungic's transport and call sound (shared/platform, agent/assistant)
 def test_pair_then_control_with_the_paired_certificate(home, monkeypatch):
     root, paths = home
     reply = {'version': 1, 'model': 'XT2537-4', 'android': '16', 'orientation': 'portrait', 'foreground': True,
@@ -1263,7 +1262,6 @@ def first_since(gateway):
 
 # covers: desktop.rungic-link/E4 desktop.rungic-link/E5
 # covers[consumer]: iface:telephony
-@rungic.needs                  # Rungic's transport and call sound (shared/platform, agent/assistant)
 def test_send_and_dial_are_logged_without_text_and_follow_the_call_contract(home, monkeypatch):
     root, paths = home
     sent = {'status': 'sent', 'parts': 1, 'submittedAt': 1, 'sentParts': 1, 'subscription': 1, 'delivery': 'unconfirmed', 'delivered': False}
@@ -1304,7 +1302,6 @@ def test_send_and_dial_are_logged_without_text_and_follow_the_call_contract(home
 
 # covers: desktop.rungic-link/E4
 # covers[consumer]: iface:telephony
-@rungic.needs                  # Rungic's transport and call sound (shared/platform, agent/assistant)
 def test_sms_read_reaches_the_bridge_with_checked_ids(home, monkeypatch):
     root, paths = home
     with contracts.StandIn('telephony', {'sms-read': {'read': 1}}) as bridge:
@@ -1473,7 +1470,6 @@ def test_a_gateway_without_rungic_remote_has_no_linux_desktop_even_for_a_compute
 
 # covers: desktop.rungic-link/E6 desktop.rungic-link/E10
 # covers[consumer]: iface:telephony
-@rungic.needs                  # Rungic's transport and call sound (shared/platform, agent/assistant)
 def test_call_audio_is_relayed_to_the_call_daemon(home, monkeypatch, capsys):
     root, paths = home
     uplink = bytearray()
@@ -1904,7 +1900,6 @@ def test_registration_carries_the_txt_of_section_2():
 
 # covers: desktop.rungic-link/E8
 # covers[consumer]: iface:platform-bridge
-@rungic.needs                  # Rungic's transport and call sound (shared/platform, agent/assistant)
 def test_the_advertiser_registers_through_the_bridge_and_withdraws(monkeypatch):
     phone_id = hashlib.sha256(b'phone').hexdigest()
     with contracts.StandIn('platform-bridge') as bridge:
@@ -1971,7 +1966,6 @@ def test_the_gateway_advertises_while_it_listens(home):
 
 
 # covers: desktop.rungic-link/E8
-@rungic.needs                  # Rungic's transport and call sound (shared/platform, agent/assistant)
 def test_a_service_stopped_by_sigterm_withdraws_its_registration(home):
     """systemd stops rungic-link.service with SIGTERM. Python's default for it ends the process with no
     cleanup, and on the G100 (2026-12-21) Android went on advertising the stopped gateway."""

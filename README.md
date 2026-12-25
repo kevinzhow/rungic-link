@@ -88,12 +88,15 @@ Gateway mode was tested on 2026-12-23 with an unrooted Moto X70 Air Pro (Android
 enforcing) and a Linux home server as the gateway; the rooted setup on a Moto G100 with the Rungic
 image.
 
-The components the gateway uses are found where Rungic installs them:
+The gateway has its own copies of the Rungic components it uses, in `gateway/platform/` (copied
+from Rungic unchanged), and loads them from there first:
 
-- `rungic_platform_transport`: texts, device state and files;
+- `rungic_platform_transport` and `rungic_services`: texts, device state and files;
 - `cellular_audio`: calls and their sound, through Rungic's CallDaemon;
-- `rungic-remote`: the Linux desktop's RDP host;
-- `rungic-android-host`: Android's screen, its clipboard and rotation.
+- `rungic-android-host`: Android's screen, its clipboard and rotation. For now Rungic still starts
+  its own copy of it.
+
+`rungic-remote`, the Linux desktop's RDP host, is found where Rungic installs it.
 
 In gateway mode, Rungic's host tool `rungic-gateway` runs the gateway on the other computer. It sets
 `RUNGIC_PHONE_LINK` and names the services' token in `RUNGIC_SERVICES_TOKEN_FILE` (Rungic docs/126 §3).
@@ -117,14 +120,13 @@ Rungic builds its image package from a pinned commit of this repository (`gatewa
 The Flutter version is in `.fvmrc`.
 
 ```sh
-(cd app && RUNGIC_SRC=<Rungic checkout> flutter test)
+(cd app && flutter test)
 (cd packages/rungic_ui && RUNGIC_SRC=<Rungic checkout> flutter test)
 RUNGIC_SRC=<Rungic checkout> python3 -m pytest -q gateway/tests
 (cd relay && swift test)          # or: docker run --rm -v "$PWD/relay:/src" -w /src swift:6.2-noble swift test
 ```
 
-Without `RUNGIC_SRC`, the tests that run Rungic's own code (its design system's QML and icons,
-the platform transport, the call sound client `cellular_audio`, `rungic-android-host`'s control socket,
+Without `RUNGIC_SRC`, the tests that read Rungic's own code (its design system's QML and icons,
 `own-network`) are skipped. The app depends on
 [RemoteSurfaceKit](https://github.com/kevinzhow/RemoteSurfaceKit) (`remote_surface_kit`, a git dependency in
 `app/pubspec.yaml`). The native engine it loads is not public; builds without it (no `RUNGIC_RDP_NATIVE`) work, but
