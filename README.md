@@ -62,7 +62,7 @@ The gateway side of gateway mode is in this repository:
   `gateway/tests/test_rungic_link.py` and `app/test/gateway_mode_test.dart`.
 - What the gateway tells the apps about the phone in gateway mode: [docs/123 §10](docs/123-rungic-link.md).
 
-The helper app is in `helper/`, copied from Rungic; Rungic keeps its own copy until it switches to this one. The
+The helper app is in `helper/`, and only there. The
 design of its link to the gateway ([Rungic docs/129](https://github.com/kevinzhow/Rungic/blob/main/docs/129-gateway-mode.md)) is in Rungic.
 
 What each kind of phone can do ("not tried" means there is no record of a test through the
@@ -90,13 +90,12 @@ Gateway mode was tested on 2026-12-23 with an unrooted Moto X70 Air Pro (Android
 enforcing) and a Linux home server as the gateway; the rooted setup on a Moto G100 with the Rungic
 image.
 
-The gateway has its own copies of the Rungic components it uses, in `gateway/platform/` (copied
-from Rungic unchanged), and loads them from there first:
+The gateway's side of the phone services is in `gateway/platform/`, and it loads them from there first. Rungic
+installs the same files from its pinned commit of this repository:
 
 - `rungic_platform_transport` and `rungic_services`: texts, device state and files;
 - `cellular_audio`: calls and their sound, through Rungic's CallDaemon;
-- `rungic-android-host`: Android's screen, its clipboard and rotation. For now Rungic still starts
-  its own copy of it.
+- `rungic-android-host`: Android's screen, its clipboard and rotation.
 
 `rungic-remote`, the Linux desktop's RDP host, is found where Rungic installs it.
 
@@ -108,7 +107,8 @@ The push relay's address and certificate pin come
 from `/usr/share/rungic-link/push.json` or from `~/.config/rungic-link/config.json`; with neither, the
 gateway sends no pushes. Rungic's main branch installs no `push.json`.
 
-Rungic builds its image package from a pinned commit of this repository (`gateway/install.sh`).
+Rungic builds its image packages and its APK from a pinned commit of this repository (`gateway/`, with
+`gateway/install.sh`, and `services/`).
 
 ## Related projects
 
