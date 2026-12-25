@@ -49,6 +49,10 @@ class FakeNative implements HelperNative {
   @override
   Future<void> openAutostart() => _call('openAutostart');
   @override
+  Future<void> requestBatteryExemption() => _call('requestBatteryExemption');
+  @override
+  Future<void> openAppSettings() => _call('openAppSettings');
+  @override
   Future<void> setIntroSeen() => _call('setIntroSeen');
   @override
   Future<void> gatewayRegister(String address) => _call('gatewayRegister $address');
@@ -139,10 +143,11 @@ final wiredSilent = HelperStatus(
 // ---------------------------------------------------------------- 网关模式 (design §2.2, §2.3)
 
 /// [wiredRunning] with a gateway state, and pairing through it.
-HelperStatus withGateway(GatewayStatus g, {PairingStatus pairing = const PairingStatus()}) => HelperStatus(
+HelperStatus withGateway(GatewayStatus g, {PairingStatus pairing = const PairingStatus(), BackgroundStatus? background}) => HelperStatus(
   phase: LinkPhase.running, introSeen: true, notifications: true, paired: true, developerOptions: true,
   secureSettings: true, onWifi: true, pluggedIntoHost: true, hosts: const ['host-a'],
   startedBy: 'wired', startedByHost: 'host-a', startedAt: at1041, gateway: g, pairing: pairing,
+  background: background,
 );
 
 const macBook = PairedPeer(id: 'ab12', name: '我的 MacBook', platform: 'macos', grants: ['sms', 'calls'], lastPath: '198.51.100.20', online: true);
@@ -209,3 +214,14 @@ HelperStatus registering(GatewayRegistration r) => withGateway(GatewayStatus(typ
 
 /// Connected to host-a, pairing as [p].
 HelperStatus pairingWith(PairingStatus p) => withGateway(gatewayConnected, pairing: p);
+
+// ---------------------------------------------------------------- 后台运行
+
+const batteryOptimized = BackgroundStatus(batteryExempt: false);
+
+/// Restricted, and exempt all the same: one does not lift the other before Android 16.
+const backgroundRestricted = BackgroundStatus(batteryExempt: true, restricted: true);
+const backgroundFine = BackgroundStatus(batteryExempt: true);
+
+/// [gatewayUp] with 后台运行 as [b].
+HelperStatus inBackground(BackgroundStatus b) => withGateway(gatewayConnected, pairing: pairingOpen, background: b);

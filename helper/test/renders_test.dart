@@ -219,4 +219,20 @@ void main() {
     await shot(tester, 'g1i-home-offline-peer-dark', offline, look: Brightness.dark);
     await shot(tester, 'g1i-home-offline-peer-landscape', offline, long: false, size: x70Landscape, ratio: x70Ratio, padding: x70LandscapePadding);
   }, skip: skip);
+
+  // 后台运行: battery-optimised, restricted, fine; a maker with its own switch; restricted with the gateway down.
+  testWidgets('Rungic 助手: 后台运行, light and dark', (tester) async {
+    const oppo = BackgroundStatus(batteryExempt: true,
+        autostart: 'ColorOS 还要在应用信息里打开“耗电管理”（有的版本叫“电池”），允许“自动启动”和“后台运行”；有“关联启动”也一并允许。');
+    for (final (name, s) in [
+      ('b1-home-battery-optimised', inBackground(batteryOptimized)),
+      ('b2-home-restricted', inBackground(backgroundRestricted)),
+      ('b3-home-fine', inBackground(backgroundFine)),
+      ('b4-home-fine-oppo', inBackground(oppo)),
+      ('b5-home-restricted-gateway-down', withGateway(gatewayRetrying.gateway, pairing: pairingDown, background: backgroundRestricted)),
+    ]) {
+      await shot(tester, name, s);
+      await shot(tester, '$name-dark', s, look: Brightness.dark);
+    }
+  }, skip: skip);
 }

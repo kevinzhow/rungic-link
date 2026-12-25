@@ -16,6 +16,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"/>
     <!-- Back after a reboot: wireless debugging on again, the services started again. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <!-- 网关模式: asks with the system's own dialog to be left out of battery optimisation, which cuts
+         the 网关连接 in Doze (BackgroundCare); the helper has no push to fall back on. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
     <!-- Granted only by the helper's own adb session (`pm grant`, FixedCommand); it lets the helper
          switch wireless debugging on after a reboot (Settings.Global adb_wifi_enabled). -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"/>

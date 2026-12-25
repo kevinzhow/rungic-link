@@ -119,6 +119,7 @@ class HelperChannel(private val activity: Activity, messenger: BinaryMessenger, 
             "heartbeatAt" to grant.lastHeartbeatAt,
             "gateway" to GatewayHub.toMap(context),
             "pairing" to Pairing.source.pairingMap(context),
+            "background" to BackgroundCare.toMap(context),
         )
     }
 
@@ -144,8 +145,9 @@ class HelperChannel(private val activity: Activity, messenger: BinaryMessenger, 
             "allowHost" -> call.argument<String>("host")?.let { GrantSettings(context).allow(it) }
             // moto's 应用自启 page (com.motorola.deviceguard AutoRunMainActivity) is not exported:
             // the app's own page in Settings, the pages say where to go from there.
-            "openAutostart" -> context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            "openAutostart", "openAppSettings" -> context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                 Uri.fromParts("package", context.packageName, null)))
+            "requestBatteryExemption" -> BackgroundCare.requestExemption(context)
             "setIntroSeen" -> GrantSettings(context).introSeen = true
             // 网关模式 (docs/129, GatewayHub).
             "gatewayRegister" -> GatewayHub.register(context, call.argument<String>("address").orEmpty())
