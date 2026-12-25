@@ -43,6 +43,8 @@ void main() {
       await tester.pump();
       expect(find.byType(RNotice), findsOneWidget);
       expect(notice('离开这一页，网关连接就会断'), findsOneWidget);
+      expect(find.text('后台运行被限制了'), findsOneWidget);
+      expect(find.text('都开好了'), findsNothing, reason: 'it is not: the connection drops off screen');
       await tester.tap(notice('去设置').last);
       await tester.tap(find.text('允许在后台运行'));
       expect(native.calls, ['openAppSettings', 'openAppSettings']);
@@ -59,6 +61,7 @@ void main() {
     expect(find.byType(RNotice), findsNothing);
     expect(find.text('不受电池优化限制'), findsOneWidget);
     expect(find.text('已允许'), findsOneWidget);
+    expect(find.text('都开好了'), findsOneWidget);
     await tester.tap(find.text('不受电池优化限制'));
     expect(native.calls, isEmpty);
   });
@@ -66,7 +69,11 @@ void main() {
   testWidgets('a maker with an autostart switch of its own: where it is', (tester) async {
     final native = await pumpHelper(tester, inBackground(const BackgroundStatus(batteryExempt: true, autostart: 'ColorOS 还要在应用信息里打开“耗电管理”')));
     expect(find.byType(RNotice), findsNothing);
-    await tester.tap(find.text('自启动'));
+    expect(find.textContaining('ColorOS 还要在应用信息里打开“耗电管理”'), findsOneWidget);
+    expect(find.textContaining('助手看不到它开没开'), findsNothing, reason: 'this maker\'s own words instead');
+    expect(find.text('应用自启'), findsOneWidget);
+    expect(find.text('自启动'), findsNothing, reason: 'one row for one switch');
+    await tester.tap(find.text('去系统设置'));
     expect(native.calls, ['openAutostart']);
   });
 

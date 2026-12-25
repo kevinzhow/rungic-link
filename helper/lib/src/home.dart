@@ -144,7 +144,8 @@ class _HomePageState extends State<HomePage> {
           RListRow(
             title: '应用自启',
             subtitle: '开机后助手自己运行，手机重启后才能自己启动本机服务\n'
-                '助手看不到它开没开：moto 在 设置 › 应用 › 应用运行 › 应用自启；OPPO、小米、vivo 等叫「自启动」',
+                '${s.background?.autostart ?? '助手看不到它开没开：moto 在 设置 › 应用 › 应用运行 › 应用自启；OPPO、小米、vivo 等叫「自启动」'}',
+            subtitleMaxLines: 6,
             trailing: (_) => RPillButton(label: '去系统设置', compact: true, onPressed: native.openAutostart),
           ),
         ]),
@@ -202,14 +203,6 @@ class _HomePageState extends State<HomePage> {
             dot: b.batteryExempt ? RDot.positive : RDot.none,
             accessory: b.batteryExempt ? RAccessory.none : RAccessory.external,
             onTap: b.batteryExempt ? null : native.requestBatteryExemption,
-          ),
-        if (b.autostart case final autostart?)
-          RListRow(
-            title: '自启动',
-            subtitle: autostart,
-            subtitleMaxLines: 4,
-            accessory: RAccessory.external,
-            onTap: native.openAutostart,
           ),
       ]),
     ];
@@ -427,9 +420,11 @@ String wiredSilentText(HelperStatus s, DateTime now) {
 }
 
 /// The page's title (Kevin 2026-12-23): no gateway, or the 网关连接 up → the 本机服务's title as
-/// before; a gateway registered and not connected → that first.
+/// before; a gateway registered and not connected → that first. Connected, but Android restricts the
+/// helper in the background: not 「都开好了」, since the connection drops off screen.
 String homeTitle(HelperStatus s) {
   final g = s.gateway;
+  if (g.configured && g.connected && s.running && (s.background?.restricted ?? false)) return '后台运行被限制了';
   if (!g.configured || g.connected) return servicesTitle(s);
   return switch (g.phase) {
     GatewayPhase.mismatch => '网关身份对不上',
