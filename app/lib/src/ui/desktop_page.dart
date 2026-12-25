@@ -580,8 +580,9 @@ class DesktopSectionState extends State<DesktopSection> {
   /// The tab on view; null: the list.
   int? _current;
 
-  /// The phones asked `desktop.screens` on this connection; [PhoneSession.screens] keeps the answer.
-  final _listed = <PhoneSession>{};
+  /// The phones asked `desktop.screens` on this connection, and whether the phone could be reached
+  /// (PhoneLink.reachable) then; [PhoneSession.screens] keeps the answer.
+  final _listed = <PhoneSession, bool>{};
 
   /// What `desktop.screens` said instead of screens (`not_granted`, an empty list), by phone.
   final _answered = <PhoneSession, NoScreens>{};
@@ -633,8 +634,8 @@ class DesktopSectionState extends State<DesktopSection> {
     unawaited(widget.services.native.pictureTakesEdges(take));
   }
 
-  /// Lists each phone's screens each time it comes online allowing `desktop` or `android`; a removed
-  /// phone's tabs close.
+  /// Lists each phone's screens each time it comes online or back to its gateway, allowing `desktop`
+  /// or `android`; a removed phone's tabs close.
   void _phonesChanged() {
     final paired = _phones.sessions;
     for (final session in paired) {
@@ -643,10 +644,13 @@ class DesktopSectionState extends State<DesktopSection> {
         _answered.remove(session);
         continue;
       }
-      if (_listed.add(session)) unawaited(_list(session));
+      final reachable = session.link.reachable;
+      final ask = switch (_listed[session]) { null => true, final before => reachable && !before };
+      _listed[session] = reachable;
+      if (ask) unawaited(_list(session));
     }
     final gone = _tabs.where((t) => !paired.contains(t.phone)).toList();
-    _listed.removeWhere((s) => !paired.contains(s));
+    _listed.removeWhere((s, _) => !paired.contains(s));
     _answered.removeWhere((s, _) => !paired.contains(s));
     if (gone.isNotEmpty && mounted) {
       setState(() {
@@ -670,14 +674,14 @@ class DesktopSectionState extends State<DesktopSection> {
         for (final s in (listed['screens']! as List).whereType<Map<Object?, Object?>>())
           if (s['id'] case final String id) id: s['state'] as String?,
       };
-      if (!mounted || !_listed.contains(session)) return;
+      if (!mounted || !_listed.containsKey(session)) return;
       if (screens.isEmpty) {
         setState(() => _answered[session] = NoScreens.notYet);
       } else {
         session.screens.value = screens; // Phones.activity: this list and 设置 again
       }
     } on LinkError catch (e) {
-      if (mounted && _listed.contains(session) && e.code == 'not_granted') {
+      if (mounted && _listed.containsKey(session) && e.code == 'not_granted') {
         setState(() => _answered[session] = _notGranted(link));
       }
       // Anything else: the Linux desktop alone; opening it says what is wrong.

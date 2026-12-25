@@ -344,6 +344,17 @@ class Phones extends ChangeNotifier {
     return session;
   }
 
+  /// The person came back to the app: phones not connected are tried now, not at the next retry, and
+  /// the others are asked for their texts and calls again.
+  void catchUp() {
+    for (final session in _sessions) {
+      session.link.connectNow();
+      if (!session.link.reachable) continue;
+      unawaited(session.sms.refresh());
+      unawaited(session.calls.refresh());
+    }
+  }
+
   /// When [session]'s phone went offline, while it is (the sidebar: 离线 · 10:02 起).
   DateTime? offlineSince(PhoneSession session) => _offline[session];
   final _offline = <PhoneSession, DateTime>{};

@@ -42,6 +42,7 @@ class SmsCenter extends ChangeNotifier {
   late final StreamSubscription<Event> _events;
   late final StreamSubscription<NotificationAction> _actions;
   LinkStatus? _seen;
+  bool _reached = false;
 
   List<SmsThread> threads = const [];
   final conversations = <String, List<SmsMessage>>{};
@@ -70,6 +71,29 @@ class SmsCenter extends ChangeNotifier {
       notifyListeners();
     }
     unawaited(_learnSenders());
+    await _catchUp();
+  }
+
+  /// Loaded conversations the list has a newer text for: it came while the phone could not be
+  /// reached. They stay unread until the person opens them ([open]).
+  Future<void> _catchUp() async {
+    for (final t in threads) {
+      final loaded = conversations[t.address];
+      if (loaded == null || loaded.isNotEmpty && !t.last.date.isAfter(loaded.last.date)) continue;
+      try {
+        conversations[t.address] = await _list(t.address);
+        notifyListeners();
+      } on LinkError {
+        return;                              // gone again: the next refresh asks
+      }
+    }
+  }
+
+  /// [address]'s messages, oldest first.
+  Future<List<SmsMessage>> _list(String address) async {
+    final reply = await link.request('sms.list', {'address': address});
+    return [for (final m in reply['messages'] as List? ?? const []) SmsMessage.fromJson(m as Map<String, Object?>)]
+      ..sort((a, b) => a.date.compareTo(b.date));
   }
 
   /// The latest text each service number sent, for conversations whose newest message is one sent
@@ -115,9 +139,7 @@ class SmsCenter extends ChangeNotifier {
 
   Future<void> open(String address) async {
     try {
-      final reply = await link.request('sms.list', {'address': address});
-      final messages = [for (final m in reply['messages'] as List? ?? const []) SmsMessage.fromJson(m as Map<String, Object?>)]
-        ..sort((a, b) => a.date.compareTo(b.date));
+      final messages = await _list(address);
       conversations[address] = messages;
       error = null;
       // Not awaited: a reply sent from here (send) does not wait for it.
@@ -249,7 +271,9 @@ class SmsCenter extends ChangeNotifier {
   }
 
   void _linkChanged() {
-    if (link.status == _seen) return;
+    final back = link.reachable && !_reached;
+    _reached = link.reachable;
+    if (link.status == _seen && !back) return;
     _seen = link.status;
     switch (link.status) {
       case LinkStatus.online:

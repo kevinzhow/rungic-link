@@ -77,6 +77,10 @@ class PhoneLink extends ChangeNotifier {
   GatewayLink? get gatewayLink => _gatewayLink;
   GatewayLink? _gatewayLink;
 
+  /// The phone itself can answer: this device is connected, and in 网关模式 the gateway to the phone too.
+  /// Whoever keeps something of the phone's asks for it again each time this turns true.
+  bool get reachable => status == LinkStatus.online && gatewayLink?.up != false;
+
   /// Where the control connection is; every stream goes to the same place.
   Endpoint? get endpoint => _control?.endpoint;
   LinkError? get lastError => _lastError;

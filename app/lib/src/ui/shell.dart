@@ -72,6 +72,9 @@ class _LinkShellState extends State<LinkShell> {
   /// The pair page is out for 添加手机.
   bool _adding = false;
 
+  /// Back in the app: what it shows is brought up to date (Phones.catchUp).
+  late final AppLifecycleListener _back;
+
   /// Whether a phone was paired when last seen (the last one removed: back to pairing).
   late bool _paired = s.phones.paired;
 
@@ -83,6 +86,7 @@ class _LinkShellState extends State<LinkShell> {
     s.phones.addListener(_phonesChanged);
     s.phones.activity.addListener(_activity);
     _hidden = s.native.windowHidden.listen((_) => _toPanel());
+    _back = AppLifecycleListener(onResume: () => s.phones.catchUp());
     _publishStatus();
   }
 
@@ -91,6 +95,7 @@ class _LinkShellState extends State<LinkShell> {
     s.phones.removeListener(_phonesChanged);
     s.phones.activity.removeListener(_activity);
     unawaited(_hidden?.cancel());
+    _back.dispose();
     super.dispose();
   }
 
