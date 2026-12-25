@@ -21,17 +21,20 @@ import 'sim_choice.dart';
 /// closes it); widening the window shows both again, the same conversation open.
 class SmsPage extends StatefulWidget {
   const SmsPage({required this.services, this.initialAddress, this.initialPhone, this.composing = false,
-                 this.clock = DateTime.now, super.key});
+                 this.alone = false, this.clock = DateTime.now, super.key});
 
   final Services services;
 
-  /// Renders and tests: the conversation open at first, on [initialPhone] (else the first phone
-  /// that has it).
+  /// The conversation open at first, on [initialPhone] (else the first phone that has it): a
+  /// bubble's; renders and tests.
   final String? initialAddress;
   final PhoneSession? initialPhone;
 
   /// Renders and tests: start writing a new text.
   final bool composing;
+
+  /// Only the [initialAddress] conversation, without the list or a way back to it (a bubble).
+  final bool alone;
 
   /// Now, for the list's times (tests pin it).
   final DateTime Function() clock;
@@ -66,6 +69,8 @@ class _SmsPageState extends State<SmsPage> {
     super.initState();
     _phone = widget.initialPhone ?? (_address == null ? null : _sessionWith(_address!));
     _phones.addListener(_takeOpening);
+    _phones.activity.addListener(_phoneBack);
+    _reached = _phone?.link.reachable ?? false;
     // refresh() notifies at once; the sidebar listening to it may be building in this same frame.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -89,9 +94,25 @@ class _SmsPageState extends State<SmsPage> {
     }
   }
 
+  /// Whether the open conversation's phone was reachable when last seen.
+  bool _reached = false;
+
+  /// The open conversation's phone is back: a conversation opened while it was away (a tap on a
+  /// pushed text) is read now. A bubble's always is, as it is on view.
+  void _phoneBack() {
+    final phone = _phone;
+    final address = _address;
+    final reached = phone?.link.reachable ?? false;
+    if (reached && !_reached && address != null && (widget.alone || !phone!.sms.conversations.containsKey(address))) {
+      unawaited(phone!.sms.open(address));
+    }
+    _reached = reached;
+  }
+
   @override
   void dispose() {
     _phones.removeListener(_takeOpening);
+    _phones.activity.removeListener(_phoneBack);
     _text.dispose();
     _to.dispose();
     super.dispose();
@@ -101,6 +122,7 @@ class _SmsPageState extends State<SmsPage> {
     setState(() {
       _phone = phone;
       _address = address;
+      _reached = phone.link.reachable;
       _composing = false;
       _sendProblem = null;
       _account = null;
@@ -191,6 +213,7 @@ class _SmsPageState extends State<SmsPage> {
       listenable: Listenable.merge([_phones, _phones.activity]),
       builder: (context, _) {
         final phone = _phone != null && _phones.sessions.contains(_phone) ? _phone : null;
+        if (widget.alone) return _conversation(phone, phone?.sms.conversations[_address]);
         final list = Column(
           key: const ValueKey('sms-list'),
           crossAxisAlignment: CrossAxisAlignment.stretch,

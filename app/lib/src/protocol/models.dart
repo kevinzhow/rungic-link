@@ -61,6 +61,9 @@ class Sim {
   final String label;
   final bool defaultSms;
   final bool defaultVoice;
+
+  Map<String, Object?> toJson() =>
+      {'subscription': subscription, 'label': label, 'defaultSms': defaultSms, 'defaultVoice': defaultVoice};
 }
 
 /// `phoneLink` of `hello` and the `phone.link` event (docs/123 §10): only a gateway in 网关模式 sends
@@ -154,6 +157,11 @@ class SmsMessage {
   final String? contact;
 
   bool get incoming => box == 'inbox';
+
+  Map<String, Object?> toJson() => {
+    'id': id, 'address': address, 'text': text, 'date': date.millisecondsSinceEpoch, 'box': box, 'read': read,
+    'subscription': ?subscription, 'contact': ?contact,
+  };
 }
 
 /// One conversation in `sms.threads` (§5.2).
@@ -175,6 +183,9 @@ class SmsThread {
 
   /// The phone's contact name for the conversation (its newest message's that has one).
   final String? contact;
+
+  Map<String, Object?> toJson() =>
+      {'address': address, 'last': last.toJson(), 'count': count, 'unread': unread, 'contact': ?contact};
 }
 
 enum CallDirection { incoming, outgoing }

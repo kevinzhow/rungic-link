@@ -70,6 +70,9 @@ class SmsCenter extends ChangeNotifier {
       loading = false;
       notifyListeners();
     }
+    if (link.phone?.id case final phone? when error == null) {
+      unawaited(native.readOnPhone(phone, {for (final t in threads) if (t.unread == 0) t.address: t.last.date}));
+    }
     unawaited(_learnSenders());
     await _catchUp();
   }
@@ -186,6 +189,22 @@ class SmsCenter extends ChangeNotifier {
     return smsSender(address: address, latestText: latest?.text ?? '', incomingText: incoming?.text, contact: contact);
   }
 
+  /// How long a reply from a notification waits for the phone to be reached.
+  static const replyWait = Duration(seconds: 15);
+
+  /// Until the phone is reachable, at most [replyWait]: the press can be what started the app
+  /// (Android), whose link is then still on its way.
+  Future<void> _reachable() async {
+    if (link.reachable) return;
+    final reached = Completer<void>();
+    void changed() {
+      if (link.reachable && !reached.isCompleted) reached.complete();
+    }
+    link.addListener(changed);
+    await reached.future.timeout(replyWait, onTimeout: () {});
+    link.removeListener(changed);
+  }
+
   /// Only when the person pressed 发送: the gateway does not retry (§5.2), nor does this.
   Future<LinkError?> send(String to, String text, {int? subscription}) async {
     try {
@@ -222,6 +241,7 @@ class SmsCenter extends ChangeNotifier {
         title: name == null ? sender : '$sender · $name',
         body: message.text,
         info: {'address': message.address, 'phone': ?phone},
+        at: message.date,
       ));
     }
     unawaited(refresh());
@@ -262,6 +282,7 @@ class SmsCenter extends ChangeNotifier {
       return;
     }
     if (action.action == 'reply' && address != null && (action.text ?? '').trim().isNotEmpty) {
+      await _reachable();
       final failed = await send(address, action.text!.trim());
       if (failed != null) {
         await native.notify(id: 'sms-failed-${DateTime.now().millisecondsSinceEpoch}', kind: '',
