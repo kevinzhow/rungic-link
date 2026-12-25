@@ -45,9 +45,9 @@ the phone shows as offline. It doesn't quietly try another route.
 The app (`app/`), the gateway (`gateway/`) and the push relay (`relay/`) share the protocol in docs/123 and docs/125. A
 protocol change updates the doc and both ends in the same commit, with tests on both ends.
 
-Rungic installs the gateway from a pinned commit of this repository: Rungic's `packages/rungic-link/recipe.json` holds the
-commit and the tree hash of `gateway/`. After a change to `gateway/` that Rungic should ship, update that recipe in
-Rungic.
+Rungic keeps no copy of this code. It takes `gateway/` and `services/` from a pinned commit of this repository: its
+`packages/rungic-link/recipe.json` holds the commit and the hash of the whole tree. After a change to either that Rungic
+should ship, update that recipe in Rungic.
 
 ## Tests and device checks
 
