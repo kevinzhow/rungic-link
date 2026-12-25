@@ -100,8 +100,9 @@ from Rungic unchanged), and loads them from there first:
 
 `rungic-remote`, the Linux desktop's RDP host, is found where Rungic installs it.
 
-In gateway mode, Rungic's host tool `rungic-gateway` runs the gateway on the other computer. It sets
-`RUNGIC_PHONE_LINK` and names the services' token in `RUNGIC_SERVICES_TOKEN_FILE` (Rungic docs/126 §3).
+In gateway mode, the host tool `gateway/bin/rungic-gateway` (copied from Rungic) runs the gateway on the
+other computer. It sets `RUNGIC_PHONE_LINK` and names the services' token in `RUNGIC_SERVICES_TOKEN_FILE`
+(Rungic docs/126 §3).
 
 The push relay's address and certificate pin come
 from `/usr/share/rungic-link/push.json` or from `~/.config/rungic-link/config.json`; with neither, the

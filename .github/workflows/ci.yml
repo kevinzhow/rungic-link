@@ -46,12 +46,26 @@ jobs:
           path: .rungic
           sparse-checkout: ${{ env.RUNGIC_PATHS }}
           sparse-checkout-cone-mode: false
+      # The rungic-gateway that computers installed from Rungic (dc4fc0d8), which the upgrade test installs over.
+      - uses: actions/checkout@v4
+        with:
+          repository: kevinzhow/Rungic
+          ref: dc4fc0d80cd0c7cf80290872dfd128a4e7e523c4
+          path: .rungic-dc4fc0d8
+          sparse-checkout: |
+            /tools/rungic_gateway.py
+            /tools/rungic_device.py
+            /shared/platform/
+            /agent/assistant/cellular_audio.py
+            /agent/workspace/rungic-android-host
+          sparse-checkout-cone-mode: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
       - run: python -m pip install pytest
       - env:
           RUNGIC_SRC: ${{ github.workspace }}/.rungic
+          RUNGIC_UPGRADE_FROM: ${{ github.workspace }}/.rungic-dc4fc0d8
         run: python -m pytest -q -p no:cacheprovider gateway/tests
 
   relay:
