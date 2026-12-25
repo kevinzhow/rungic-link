@@ -509,8 +509,8 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: "1a629665b06e97e77e02d543d7849d894bf5a57a"
-      resolved-ref: "1a629665b06e97e77e02d543d7849d894bf5a57a"
+      ref: d84eecfe6901ccf9045618223abd68a843b2c36c
+      resolved-ref: d84eecfe6901ccf9045618223abd68a843b2c36c
       url: "https://github.com/kevinzhow/RemoteSurfaceKit"
     source: git
     version: "0.1.0"
