@@ -56,7 +56,7 @@ class Session:
 def android_host(session=None):
     """An AndroidHost without its RDP server: what the key, text and control paths use."""
     h = object.__new__(host.AndroidHost)
-    h.session, h.buttons, h.held = session, 0, {}
+    h.session, h.buttons, h.held, h.touches = session, 0, {}, {}
     h.typing = host.Typing(h.type_text, settle=0.01)
     h.watchers, h.watch_lock = set(), threading.Lock()
     h.inputs = host.InputCounts()
@@ -384,3 +384,334 @@ def test_in_gateway_mode_the_host_takes_the_picture_only_through_the_cable_and_t
         cabled.Scrcpy.connect()
     thread.join(5)
     assert seen['admitted'] == 0
+
+
+def unpack_touch_packets(sock, count, expect_eof=False):
+    data = host.exactly(sock, count * 32)
+    if expect_eof:
+        assert sock.recv(1) == b''
+    else:
+        assert_no_packet(sock)
+    return [struct.unpack_from('>BBqiiHHHii', data, i * 32) for i in range(count)]
+
+
+def assert_no_packet(sock):
+    sock.setblocking(False)
+    try:
+        with pytest.raises(BlockingIOError):
+            sock.recv(1)
+    finally:
+        sock.setblocking(True)
+
+
+# covers: desktop.rungic-link-android/rdpei-multitouch
+def test_rdpei_enable_touch_called_before_server_start_and_falls_back_when_missing(tmp_path, monkeypatch):
+    cfg = tmp_path / 'host.json'
+    cfg.write_text(json.dumps({'username': 'u', 'password': 'p', 'certificate': 'c', 'privateKey': 'k'}))
+    monkeypatch.setattr(host, 'CONFIG', cfg)
+    monkeypatch.setattr(host, 'ControlServer', lambda _h: None)
+    monkeypatch.setattr(host.threading, 'Thread', lambda *a, **kw: type('T', (), {'start': lambda self: None})())
+
+    def make_fake_rsh(*, with_touch=True, touch_ok=1, handle=0x1234):
+        class FakeRsh:
+            def __init__(self):
+                self.calls = []
+
+            def rsh_server_create(self, *args):
+                self.calls.append(('create', args[1]))
+                return handle
+
+            def rsh_server_enable_session_channel(self, server, payload):
+                self.calls.append(('enable_session_channel', server, payload))
+                return 1
+
+            def rsh_server_start(self, server):
+                self.calls.append(('start', server))
+                return 1
+
+            def rsh_server_error(self, server, buf, size):
+                buf.value = b'err'
+
+        fake = FakeRsh()
+        if with_touch:
+            def rsh_server_enable_touch(server, max_contacts):
+                fake.calls.append(('enable_touch', server, max_contacts))
+                return touch_ok
+            fake.rsh_server_enable_touch = rsh_server_enable_touch
+        return fake
+
+    rsh = make_fake_rsh(with_touch=True, touch_ok=1)
+    monkeypatch.setattr(host, 'load_server', lambda: rsh)
+    h = host.AndroidHost(3391)
+    assert rsh.calls == [
+        ('create', 3391),
+        ('enable_session_channel', 0x1234, b'{}'),
+        ('enable_touch', 0x1234, 10),
+        ('start', 0x1234),
+    ]
+    assert h.touches == {}
+
+    rsh_fail = make_fake_rsh(with_touch=True, touch_ok=0)
+    monkeypatch.setattr(host, 'load_server', lambda: rsh_fail)
+    host.AndroidHost(3391)
+    assert [c[0] for c in rsh_fail.calls] == ['create', 'enable_session_channel', 'enable_touch', 'start']
+
+    rsh_old = make_fake_rsh(with_touch=False, handle=0x5678)
+    monkeypatch.setattr(host, 'load_server', lambda: rsh_old)
+    h_old = host.AndroidHost(3391)
+    assert [c[0] for c in rsh_old.calls] == ['create', 'enable_session_channel', 'start']
+    assert h_old.touches == {}
+
+
+# covers: desktop.rungic-link-android/rdpei-multitouch
+def test_load_server_binds_optional_enable_touch_and_tolerates_missing_symbol(tmp_path, monkeypatch):
+    fake_host = tmp_path / 'host'
+    (fake_host / 'bin').mkdir(parents=True)
+    (fake_host / 'lib').mkdir(parents=True)
+    src = fake_host / 'bin/remote-surface-host'
+    src.write_bytes(b'stub')
+    runtime = tmp_path / 'runtime'
+    copy = runtime / 'rungic-android-host/bin/host.so'
+    copy.parent.mkdir(parents=True)
+    copy.write_bytes(b'stub')
+    os.utime(src, (1000, 1000))
+    os.utime(copy, (2000, 2000))
+    monkeypatch.setattr(host, 'HOST', fake_host)
+    monkeypatch.setenv('XDG_RUNTIME_DIR', str(runtime))
+
+    required = (
+        'rsh_server_create', 'rsh_server_start', 'rsh_server_enable_session_channel',
+        'rsh_server_poll_event', 'rsh_server_submit', 'rsh_server_disconnect',
+        'rsh_server_snapshot', 'rsh_server_take_ack_samples', 'rsh_server_take_frame_samples',
+        'rsh_server_error', 'rsh_server_destroy',
+    )
+
+    class FakeFn:
+        restype = None
+        argtypes = None
+
+    def make_lib(with_touch):
+        lib = type('FakeCDLL', (), {})()
+        for name in required:
+            setattr(lib, name, FakeFn())
+        if with_touch:
+            setattr(lib, 'rsh_server_enable_touch', FakeFn())
+        return lib
+
+    lib_with = make_lib(True)
+    monkeypatch.setattr(host.C, 'CDLL', lambda _path: lib_with)
+    loaded = host.load_server()
+    assert loaded is lib_with
+    assert loaded.rsh_server_enable_touch.restype is host.C.c_int
+    assert loaded.rsh_server_enable_touch.argtypes == [host.C.c_void_p, host.C.c_uint16]
+
+    lib_without = make_lib(False)
+    monkeypatch.setattr(host.C, 'CDLL', lambda _path: lib_without)
+    assert host.load_server() is lib_without
+
+
+# covers: desktop.rungic-link-android/rdpei-multitouch
+def test_rdpei_1_2_and_10_finger_multitouch_wire_packets_and_11th_ignored():
+    assert host.RSH_EVENT_TOUCH == 11
+    assert host.RSH_TOUCH_DOWN == 0x0001
+    assert host.RSH_TOUCH_UPDATE == 0x0002
+    assert host.RSH_TOUCH_UP == 0x0004
+    assert host.RSH_TOUCH_CANCEL == 0x0020
+    assert host.RSH_TOUCH_MAX_CONTACTS == 10
+
+    s, b = wired_session()
+    h = android_host(s)
+    h.generation = 5
+    try:
+        h.handle(host.Event(5, host.RSH_EVENT_TOUCH, host.RSH_TOUCH_DOWN, 0, 100, 200))
+        h.handle(host.Event(5, host.RSH_EVENT_TOUCH, host.RSH_TOUCH_UPDATE, 0, 150, 250))
+        h.handle(host.Event(5, host.RSH_EVENT_TOUCH, host.RSH_TOUCH_UP, 0, 150, 250))
+        assert unpack_touch_packets(b, 3) == [
+            (2, 0, 0, 100, 200, 864, 1920, 0xffff, 0, 0),
+            (2, 2, 0, 150, 250, 864, 1920, 0xffff, 0, 0),
+            (2, 1, 0, 150, 250, 864, 1920, 0, 0, 0),
+        ]
+
+        h.handle(host.Event(5, host.RSH_EVENT_TOUCH, host.RSH_TOUCH_DOWN, 0, 200, 400))
+        h.handle(host.Event(5, host.RSH_EVENT_TOUCH, host.RSH_TOUCH_DOWN, 1, 600, 400))
+        h.handle(host.Event(5, host.RSH_EVENT_TOUCH, host.RSH_TOUCH_UPDATE, 0, 120, 400))
+        h.handle(host.Event(5, host.RSH_EVENT_TOUCH, host.RSH_TOUCH_UPDATE, 1, 680, 400))
+        h.handle(host.Event(5, host.RSH_EVENT_TOUCH, host.RSH_TOUCH_UP, 0, 120, 400))
+        h.handle(host.Event(5, host.RSH_EVENT_TOUCH, host.RSH_TOUCH_UP, 1, 680, 400))
+        assert unpack_touch_packets(b, 6) == [
+            (2, 0, 0, 200, 400, 864, 1920, 0xffff, 0, 0),
+            (2, 0, 1, 600, 400, 864, 1920, 0xffff, 0, 0),
+            (2, 2, 0, 120, 400, 864, 1920, 0xffff, 0, 0),
+            (2, 2, 1, 680, 400, 864, 1920, 0xffff, 0, 0),
+            (2, 1, 0, 120, 400, 864, 1920, 0, 0, 0),
+            (2, 1, 1, 680, 400, 864, 1920, 0, 0, 0),
+        ]
+
+        for cid in range(10):
+            h.handle(host.Event(5, host.RSH_EVENT_TOUCH, host.RSH_TOUCH_DOWN, cid, 50 + cid * 20, 300 + cid * 10))
+        h.handle(host.Event(5, host.RSH_EVENT_TOUCH, host.RSH_TOUCH_DOWN, 10, 400, 500))
+        assert len(h.touches) == 10 and 10 not in h.touches
+        assert unpack_touch_packets(b, 10) == [
+            (2, 0, cid, 50 + cid * 20, 300 + cid * 10, 864, 1920, 0xffff, 0, 0) for cid in range(10)
+        ]
+
+        for cid in range(10):
+            h.handle(host.Event(5, host.RSH_EVENT_TOUCH, host.RSH_TOUCH_UPDATE, cid, 60 + cid * 20, 310 + cid * 10))
+        assert unpack_touch_packets(b, 10) == [
+            (2, 2, cid, 60 + cid * 20, 310 + cid * 10, 864, 1920, 0xffff, 0, 0) for cid in range(10)
+        ]
+
+        for cid in range(10):
+            h.handle(host.Event(5, host.RSH_EVENT_TOUCH, host.RSH_TOUCH_UP, cid, 60 + cid * 20, 310 + cid * 10))
+        assert unpack_touch_packets(b, 10) == [
+            (2, 1, cid, 60 + cid * 20, 310 + cid * 10, 864, 1920, 0, 0, 0) for cid in range(10)
+        ]
+        assert h.touches == {}
+
+        h.handle(host.Event(5, 5, host.PTR_BUTTON1 | host.PTR_DOWN, 0, 40, 80))
+        h.handle(host.Event(5, 5, host.PTR_BUTTON1, 0, 40, 80))
+        assert unpack_touch_packets(b, 2) == [
+            (2, 0, -2, 40, 80, 864, 1920, 0xffff, 0, 0),
+            (2, 1, -2, 40, 80, 864, 1920, 0, 0, 0),
+        ]
+
+        h.handle(host.Event(99, host.RSH_EVENT_TOUCH, host.RSH_TOUCH_DOWN, 0, 10, 10))
+        assert_no_packet(b)
+        assert h.inputs.take() == {'touch': 40, 'pointer': 2, 'dropped': 1}
+    finally:
+        b.close()
+        s.close()
+
+
+# covers: desktop.rungic-link-android/rdpei-multitouch
+def test_rdpei_cancel_precedence_and_state_guards():
+    s, b = wired_session()
+    h = android_host(s)
+    h.generation = 2
+    try:
+        h.handle(host.Event(2, host.RSH_EVENT_TOUCH, host.RSH_TOUCH_UPDATE, 3, 10, 20))
+        h.handle(host.Event(2, host.RSH_EVENT_TOUCH, host.RSH_TOUCH_UP, 3, 10, 20))
+        h.handle(host.Event(2, host.RSH_EVENT_TOUCH, host.RSH_TOUCH_CANCEL, 3, 10, 20))
+        h.handle(host.Event(2, host.RSH_EVENT_TOUCH, host.RSH_TOUCH_DOWN, -1, 10, 20))
+        h.handle(host.Event(2, host.RSH_EVENT_TOUCH, host.RSH_TOUCH_DOWN, 256, 10, 20))
+        assert_no_packet(b)
+
+        h.handle(host.Event(2, host.RSH_EVENT_TOUCH, host.RSH_TOUCH_DOWN, 3, 100, 200))
+        h.handle(host.Event(2, host.RSH_EVENT_TOUCH, host.RSH_TOUCH_DOWN, 3, 300, 400))
+        assert unpack_touch_packets(b, 1) == [(2, 0, 3, 100, 200, 864, 1920, 0xffff, 0, 0)]
+        assert h.touches == {3: (100, 200)}
+
+        h.handle(host.Event(2, host.RSH_EVENT_TOUCH, host.RSH_TOUCH_UP | host.RSH_TOUCH_CANCEL, 3, 110, 210))
+        assert unpack_touch_packets(b, 1) == [(2, 3, 3, 110, 210, 864, 1920, 0, 0, 0)]
+        assert h.touches == {}
+    finally:
+        b.close()
+        s.close()
+
+
+# covers: desktop.rungic-link-android/rdpei-multitouch
+def test_rdpei_coordinate_clamping_across_orientation_change_and_zero_size():
+    s, b = wired_session()
+    video, phone = socket.socketpair()
+    s.video.close()
+    s.video = video
+    h = android_host(s)
+    h.rsh, h.server, h.generation = Submitted(), None, 6
+    try:
+        assert s.size == (864, 1920)
+        h.handle(host.Event(6, host.RSH_EVENT_TOUCH, host.RSH_TOUCH_DOWN, 0, -50, 5000))
+        h.handle(host.Event(6, host.RSH_EVENT_TOUCH, host.RSH_TOUCH_UPDATE, 0, 999, -10))
+        assert unpack_touch_packets(b, 2) == [
+            (2, 0, 0, 0, 1919, 864, 1920, 0xffff, 0, 0),
+            (2, 2, 0, 863, 0, 864, 1920, 0xffff, 0, 0),
+        ]
+
+        phone.sendall(struct.pack('>III', 0x80000000, 1920, 864))
+        phone.close()
+        h.pump(s, 99)
+        assert s.size == (1920, 864) and (s.width, s.height) == (1920, 864)
+
+        h.handle(host.Event(6, host.RSH_EVENT_TOUCH, host.RSH_TOUCH_UPDATE, 0, 2500, 1000))
+        h.handle(host.Event(6, host.RSH_EVENT_TOUCH, host.RSH_TOUCH_UP, 0, -5, 900))
+        assert unpack_touch_packets(b, 2) == [
+            (2, 2, 0, 1919, 863, 1920, 864, 0xffff, 0, 0),
+            (2, 1, 0, 0, 863, 1920, 864, 0, 0, 0),
+        ]
+
+        s.touch(host.TOUCH_ACTION_MOVE, 100, 200, pointer_id=1, size=(1000, 500))
+        assert unpack_touch_packets(b, 1) == [(2, 2, 1, 100, 200, 1000, 500, 0xffff, 0, 0)]
+
+        class RotatingScrcpy(host.Scrcpy):
+            @property
+            def size(self):
+                current = super().size
+                self._size = (864, 1920)
+                return current
+
+        rs = object.__new__(RotatingScrcpy)
+        rs.control, rs.video, rs.lock, rs.meta, rs._size = s.control, None, threading.Lock(), 0, (1920, 864)
+        rh = android_host(rs)
+        rh.generation = 6
+        rh.handle(host.Event(6, host.RSH_EVENT_TOUCH, host.RSH_TOUCH_DOWN, 1, 2500, 1000))
+        assert rs.size == (864, 1920)
+        assert unpack_touch_packets(b, 1) == [(2, 0, 1, 1919, 863, 1920, 864, 0xffff, 0, 0)]
+
+        h.handle(host.Event(6, host.RSH_EVENT_TOUCH, host.RSH_TOUCH_DOWN, 2, 120, 340))
+        assert unpack_touch_packets(b, 1) == [(2, 0, 2, 120, 340, 1920, 864, 0xffff, 0, 0)]
+        s.size = (0, 0)
+        h.handle(host.Event(6, host.RSH_EVENT_TOUCH, host.RSH_TOUCH_DOWN, 3, 50, 60))
+        h.handle(host.Event(6, host.RSH_EVENT_TOUCH, host.RSH_TOUCH_UPDATE, 2, 90, 90))
+        assert_no_packet(b)
+        h.handle(host.Event(6, host.RSH_EVENT_TOUCH, host.RSH_TOUCH_CANCEL, 2, 999, 999))
+        assert unpack_touch_packets(b, 1) == [(2, 3, 2, 120, 340, 0, 0, 0, 0, 0)]
+        assert h.touches == {}
+    finally:
+        b.close()
+        s.close()
+
+
+# covers: desktop.rungic-link-android/rdpei-multitouch
+def test_rdpei_disconnect_cancels_held_contacts_and_handles_dead_socket():
+    s, b = wired_session()
+    h = android_host(s)
+    h.generation = 8
+    try:
+        h.handle(host.Event(8, host.RSH_EVENT_TOUCH, host.RSH_TOUCH_DOWN, 4, 400, 800))
+        h.handle(host.Event(8, host.RSH_EVENT_TOUCH, host.RSH_TOUCH_DOWN, 1, 100, 200))
+        h.handle(host.Event(8, host.RSH_EVENT_TOUCH, host.RSH_TOUCH_DOWN, 9, 700, 1200))
+        assert len(unpack_touch_packets(b, 3)) == 3
+
+        h.handle(host.Event(8, 2, 0, 0, 0, 0))
+        assert unpack_touch_packets(b, 3, expect_eof=True) == [
+            (2, 3, 1, 100, 200, 864, 1920, 0, 0, 0),
+            (2, 3, 4, 400, 800, 864, 1920, 0, 0, 0),
+            (2, 3, 9, 700, 1200, 864, 1920, 0, 0, 0),
+        ]
+        assert h.session is None and h.touches == {}
+    finally:
+        b.close()
+        s.close()
+
+    class FailingSession:
+        def __init__(self):
+            self.attempted = []
+            self.closed = False
+
+        def touch(self, action, x, y, pressure=0xffff, pointer_id=-2):
+            self.attempted.append((action, x, y, pressure, pointer_id))
+            raise OSError('broken pipe')
+
+        def close(self):
+            self.closed = True
+
+    fs = FailingSession()
+    h2 = android_host(fs)
+    h2.touches = {5: (50, 60), 2: (20, 30)}
+    h2.stop()
+    assert fs.attempted == [(3, 20, 30, 0, 2)]
+    assert fs.closed is True and h2.session is None and h2.touches == {}
+
+    h3 = android_host(None)
+    h3.touches = {0: (10, 20)}
+    h3.stop()
+    assert h3.touches == {}

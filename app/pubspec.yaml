@@ -32,17 +32,14 @@ dependencies:
       path: packages/charcoal_ui
       ref: 594a2f656444ced34fc46611fd52c993c4ff9076
   # RemoteSurface's RDP session engine, view and Apple presentation plugin: RemoteSurfaceKit, the
-  # public part of RemoteSurface (its packages/remote_surface_kit up to RemoteSurface commit
-  # b580591, branch alice/remote-surface-ios). The native engine it loads (librdpbridge) is not
-  # public: it is built by RemoteSurface's native/build-*.sh (RUNGIC_RDP_NATIVE in tool/build-*.sh)
-  # at 0298a85, the commit after b580591, which keeps one picture per session on Android so several
-  # desktops stay live; android/app/.../RdpTexturePlugin.kt is that commit's copy. RemoteSurfaceKit
-  # does not have 0298a85's Dart side yet (Android's wakes routed by session, a lost picture asked
-  # for again).
+  # public part of RemoteSurface. The native engine it loads (librdpbridge) is not public: it is
+  # built by RemoteSurface's native/build-*.sh (RUNGIC_RDP_NATIVE in tool/build-*.sh). This pin
+  # includes 0298a85's Dart side (per-session Android wakes and lost-picture recovery) plus
+  # optional MS-RDPEI 10-finger multi-touch bindings.
   remote_surface_kit:
     git:
       url: https://github.com/kevinzhow/RemoteSurfaceKit
-      ref: 1a629665b06e97e77e02d543d7849d894bf5a57a
+      ref: d84eecfe6901ccf9045618223abd68a843b2c36c
 
 dev_dependencies:
   flutter_test:
