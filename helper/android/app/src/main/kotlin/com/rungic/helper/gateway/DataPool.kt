@@ -10,6 +10,7 @@ import java.net.Socket
 import java.net.SocketTimeoutException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -21,6 +22,7 @@ import java.util.concurrent.atomic.AtomicInteger
  *
  * [dial] makes one TLS connection on the control connection's route (it throws on failure). The
  * pool dials only between [start] and [stop]; [stop] closes the idle ones, streams in use go on.
+ * After [shutdown] nothing new starts: a stream just opening then is closed instead.
  */
 class DataPool(
     private val dial: () -> TlsConnection,
@@ -75,7 +77,15 @@ class DataPool(
             if (!running) return
             dialling += count
         }
-        repeat(count) { threads.execute { dialOne() } }
+        repeat(count) { onThread { dialOne() } }
+    }
+
+    /** False after [shutdown], which may come between a caller's look at [running] and this. */
+    private fun onThread(block: () -> Unit): Boolean = try {
+        threads.execute(block)
+        true
+    } catch (e: RejectedExecutionException) {
+        false
     }
 
     /** Dials until KEEP are idle or on their way. */
@@ -84,7 +94,7 @@ class DataPool(
             if (!running) return
             (KEEP - idle.size - dialling).coerceAtLeast(0).also { dialling += it }
         }
-        repeat(missing) { threads.execute { dialOne() } }
+        repeat(missing) { onThread { dialOne() } }
     }
 
     private fun dialOne() {
@@ -177,9 +187,16 @@ class DataPool(
         }
         runCatching { socket.soTimeout = 0 }
         streams.incrementAndGet()
-        val closer = Closer(listOf(socket, target)) { streams.decrementAndGet() }
-        threads.execute { pump(target.getInputStream(), out, closer) }
-        pump(socket.inputStream, target.getOutputStream(), closer)
+        val closer = Closer(listOf(socket, target)) {
+            streams.decrementAndGet()
+            if (!synchronized(lock) { running }) log("data connection: $name closed, the gateway link is down")
+        }
+        // All taken before either direction runs: the first to end closes both sockets, and a closed
+        // socket throws when asked for its streams (one the gateway hung up on ends at once).
+        val fromGateway = socket.inputStream
+        val fromService = target.getInputStream()
+        val toService = target.getOutputStream()
+        if (onThread { pump(fromService, out, closer) }) pump(fromGateway, toService, closer) else closer.close()
     }
 
     private fun reply(out: OutputStream, ok: Boolean, error: String?): Boolean = try {

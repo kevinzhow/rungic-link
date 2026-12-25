@@ -7,6 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import java.io.FilterOutputStream
 import java.io.OutputStream
@@ -18,6 +19,7 @@ import java.util.Collections
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 
@@ -27,6 +29,8 @@ import kotlin.concurrent.thread
 // gives up; hello's host and pairing; nothing on the caller's thread (bug 1); the cable while on
 // Wi-Fi (bug 3, Kevin 2026-12-23 C).
 class GatewayLinkTest {
+    @get:Rule val escaped = EscapedExceptions()
+
     private val identity = GatewayIdentity.generate()
     private val tls = GatewayTls(identity)
     private val closers = mutableListOf<AutoCloseable>()
@@ -209,6 +213,45 @@ class GatewayLinkTest {
         // The stream goes on.
         data.socket.outputStream.write("still here\n".toByteArray())
         assertEquals("still here", LineChannel.readRaw(data.socket.inputStream, 100))
+        assertEquals(1, link.activeStreams)
+    }
+
+    @Test
+    fun connectionsTheGatewayClosedUnderOpeningStreamsAreReplacedByANewLink() {
+        // X70 2026-12-25 11:38:54Z: the process was frozen, the gateway closed everything after 45 s
+        // without data; thawed, it took up streams whose connections were already closed.
+        val control = Control()
+        val recorder = Recorder()
+        val echo = EchoService().also { closers += it }
+        val name = "com.rungic.calls.v1"
+        val cutShort = AtomicInteger()
+        val gw = FakeGateway { conn ->
+            when {
+                conn.alpn == ALPN_CONTROL -> {
+                    control.hellos += conn.read() ?: return@FakeGateway
+                    control.connections += conn
+                    conn.write(JSONObject().put("id", 1).put("ok", true).put("name", "host-a").put("sendToken", false))
+                    while (conn.read() != null) Unit
+                }
+                // While the first control connection lives, every data connection: opened and hung up on at once.
+                control.hellos.size == 1 -> {
+                    conn.write(JSONObject().put("open", name))
+                    conn.close()
+                    if (cutShort.incrementAndGet() == 50) control.connections.first().close()
+                }
+            }
+        }.also { closers += it }
+        val link = link(gw, recorder, services = mapOf(name to echo.port))
+        // The long waits: now and then a TLS handshake between two JVM ends hangs until its 15 s limit.
+        assertTrue("the control connection is lost", eventually(40_000) { recorder.statuses.any { it.phase == LinkPhase.RETRYING } })
+        assertTrue("dialled again by itself", eventually { control.hellos.size == 2 && recorder.last()?.phase == LinkPhase.CONNECTED })
+        assertTrue("two idle data connections again", eventually(20_000) { link.idleDataConnections == 2 })
+        assertTrue("the streams cut short are gone", eventually { link.activeStreams == 0 })
+        val data = generateSequence { gw.next(ALPN_DATA) }.first { !it.socket.isClosed }
+        data.write(JSONObject().put("open", name))
+        assertEquals("""{"ok":true}""", LineChannel.readRaw(data.socket.inputStream, 100))
+        data.socket.outputStream.write("over the new one\n".toByteArray())
+        assertEquals("over the new one", LineChannel.readRaw(data.socket.inputStream, 100))
         assertEquals(1, link.activeStreams)
     }
 
