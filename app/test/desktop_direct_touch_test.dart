@@ -32,8 +32,19 @@ class _FakeRdpController extends SessionSurface implements RdpSessionController 
   RdpState _state = RdpState.idle;
   bool _clipboardSync = true;
   final pointerEvents = <(int x, int y, int flags, bool withCursor)>[];
+  final touchEvents = <(int pointerId, TouchAction action, int x, int y)>[];
   final scancodes = <(int code, bool down)>[];
+  bool _canTouch = false;
   bool disconnected = false;
+
+  @override
+  bool get canTouch => _canTouch;
+
+  set canTouch(bool value) {
+    if (_canTouch == value) return;
+    _canTouch = value;
+    notifyListeners();
+  }
 
   @override
   RdpState get state => _state;
@@ -95,6 +106,16 @@ class _FakeRdpController extends SessionSurface implements RdpSessionController 
   @override
   void sendPointerWithoutCursor(int x, int y, int flags) {
     pointerEvents.add((x, y, flags, false));
+  }
+
+  @override
+  void sendTouch({
+    required int pointerId,
+    required TouchAction action,
+    required int x,
+    required int y,
+  }) {
+    touchEvents.add((pointerId, action, x, y));
   }
 
   @override
@@ -369,6 +390,64 @@ void main() {
 
       expect(controller.pointerEvents.last.$3, PointerFlags.button1);
       expect(controller.pointerEvents.last.$4, isFalse);
+      expect(controller.cursor.localMoves, 0);
+      expect(controller.cursor.position, isNull);
+
+      await _unmount(tester);
+    });
+
+    testWidgets('touchFirst Android client dispatches simultaneous multi-touch via RDPEI when canTouch is true',
+        (tester) async {
+      final services = fakeServices(
+        fixtures: {'desktop.session': _sessionFixture},
+        capabilities: LinkCapabilities.android,
+      );
+      final controller = _FakeRdpController()..canTouch = true;
+
+      tester.view.physicalSize = const Size(400, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        RungicLinkApp(
+          services: services,
+          home: DesktopPage(
+            services: services,
+            phone: services.phone,
+            screen: 'android',
+            controllerFactory: () => controller,
+          ),
+        ),
+      );
+      await _settle(tester);
+
+      final sessionFinder = find.byType(SessionView);
+      expect(sessionFinder, findsOneWidget);
+      expect(find.byType(RemoteCursorOverlay), findsNothing);
+
+      final center = tester.getCenter(sessionFinder);
+      final finger1 = await tester.startGesture(center + const Offset(-40, -60), kind: PointerDeviceKind.touch);
+      final finger2 = await tester.startGesture(center + const Offset(40, 60), kind: PointerDeviceKind.touch);
+      await tester.pump();
+
+      expect(controller.pointerEvents, isEmpty);
+      expect(controller.touchEvents, hasLength(2));
+      expect(controller.touchEvents.map((e) => e.$2), everyElement(TouchAction.down));
+      final ids = controller.touchEvents.map((e) => e.$1).toSet();
+      expect(ids, hasLength(2));
+
+      await finger1.moveBy(const Offset(-12, -16));
+      await finger2.moveBy(const Offset(12, 16));
+      await tester.pump();
+
+      expect(controller.touchEvents.where((e) => e.$2 == TouchAction.move), hasLength(2));
+
+      await finger1.up();
+      await finger2.up();
+      await tester.pump();
+
+      expect(controller.touchEvents.where((e) => e.$2 == TouchAction.up), hasLength(2));
+      expect(controller.pointerEvents, isEmpty);
       expect(controller.cursor.localMoves, 0);
       expect(controller.cursor.position, isNull);
 
