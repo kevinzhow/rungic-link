@@ -4,10 +4,9 @@ on 127.0.0.1, with a Python stand-in for the Rungic helper app that dials out, r
 control connection and relays streams to stand-ins of the phone's services. The helper's side of the
 rl-phone ALPNs is specified in Rungic's gateway-mode design.
 
-Only the end-to-end request through Rungic's own client (rungic_services and rungic_platform_transport,
-the token's handshake through the link) needs RUNGIC_SRC, a Rungic checkout whose rungic_services has the
-link (RUNGIC_SERVICES_LINK); it is skipped without one. The other tests speak the services link's one
-request line themselves. Rungic's host tool rungic-gateway (install, serve, the cable follower) is
+One end-to-end request goes through Rungic's own client (rungic_services and rungic_platform_transport,
+the gateway's copies in gateway/platform; the token's handshake through the link). The other tests speak
+the services link's one request line themselves. Rungic's host tool rungic-gateway (install, serve, the cable follower) is
 tested in Rungic, with the tool."""
 import asyncio
 import base64
@@ -31,24 +30,15 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'gateway/tests/support'))
 sys.path.insert(0, str(ROOT / 'gateway'))
-import rungic  # noqa: E402
+sys.path.insert(0, str(ROOT / 'gateway/platform'))
 from rungic_link import backends, pairing, phone_link, protocol  # noqa: E402
 from rungic_link.client import Client, LinkFailure  # noqa: E402
 from rungic_link.gateway import Backends, Gateway  # noqa: E402
 from rungic_link.identity import Paths, cert_id  # noqa: E402
-
-transport = services = None
-if rungic.source():
-    sys.path.insert(0, str(rungic.source() / 'shared/platform'))
-    try:
-        import rungic_platform_transport as transport  # noqa: E402
-        import rungic_services as services  # noqa: E402
-    except ImportError:
-        transport = services = None
 # Rungic's client side of 网关模式: rungic_services through RUNGIC_SERVICES_LINK, the transport without a
 # platform bridge beside the gateway.
-needs_link = pytest.mark.skipif(not (hasattr(services, 'through_link') and hasattr(transport, 'DEVICE_ONLY')),
-                                reason='needs RUNGIC_SRC: a Rungic checkout whose rungic_services has the 网关模式 link')
+import rungic_platform_transport as transport  # noqa: E402
+import rungic_services as services  # noqa: E402
 
 TOKEN = b'Xq3v-0123456789abcdefghijklmnopqrstuvwxyzAB'      # 43 characters of base64url, as the phone makes one
 # The phone's four services on its 127.0.0.1 (phone_link.SERVICES; Rungic's rungic_services.PORTS): the
@@ -502,7 +492,6 @@ def through_link(name, timeout=5):
 
 
 # covers: desktop.rungic-link-gateway-mode/E2
-@needs_link
 def test_a_service_request_reaches_the_phone_through_its_link_with_the_token_end_to_end(home, monkeypatch):
     """rungic_services.connect → RUNGIC_SERVICES_LINK → an idle data connection → the helper → the
     phone's 127.0.0.1 service, whose token handshake is checked by the stand-in: only bytes pass."""

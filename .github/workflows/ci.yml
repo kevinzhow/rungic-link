@@ -4,13 +4,11 @@ on:
   pull_request:
 
 # Rungic's own code the mirror and contract tests read (RUNGIC_SRC); the Rungic repository is public.
-# Patterns, not cone mode: two of them are single files.
+# Patterns, not cone mode: one of them is a single file.
 env:
   RUNGIC_PATHS: |
     /desktop/design/
-    /shared/platform/
-    /agent/workspace/rungic-android-host
-    /agent/assistant/cellular_audio.py
+    /shared/platform/own-network.py
 
 jobs:
   flutter:
@@ -36,8 +34,6 @@ jobs:
         run: flutter test
       - name: app
         working-directory: app
-        env:
-          RUNGIC_SRC: ${{ github.workspace }}/.rungic
         run: flutter test
 
   gateway:

@@ -2,7 +2,7 @@
 """Android's screen beyond its picture (docs/124 §7, docs/123 §7a), offline: the gateway's
 android.rotate / android.clipboard(.set) through rungic-android-host's control socket, for the viewing
 computer only; android.files.list and the rl-file/1 stream against a stand-in device backend, over
-real TLS on 127.0.0.1. The host's own tests (keys, typing, scrcpy messages) are Rungic's, with the host."""
+real TLS on 127.0.0.1. The host's own tests (keys, typing, scrcpy messages) are test_rungic_android_host.py."""
 import asyncio
 import importlib.machinery
 import importlib.util
@@ -21,10 +21,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'gateway/tests'))
 sys.path.insert(0, str(ROOT / 'gateway/tests/support'))
 sys.path.insert(0, str(ROOT / 'gateway'))
-import rungic  # noqa: E402
-if rungic.source():
-    sys.path.insert(0, str(rungic.source() / 'shared/platform'))
-    import rungic_platform_transport  # noqa: E402
+sys.path.insert(0, str(ROOT / 'gateway/platform'))
+import rungic_platform_transport  # noqa: E402
 from rungic_link import backends, pairing, protocol  # noqa: E402
 from rungic_link.client import Client, LinkFailure  # noqa: E402
 from rungic_link.gateway import Backends  # noqa: E402
@@ -32,10 +30,8 @@ from test_rungic_link import AndroidPhone, Running, home, make_gateway  # noqa: 
 
 
 def load_host():
-    if not rungic.source():
-        return None
     loader = importlib.machinery.SourceFileLoader('rungic_android_host_input',
-                                                  str(rungic.source() / 'agent/workspace/rungic-android-host'))
+                                                  str(ROOT / 'gateway/platform/rungic-android-host'))
     module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
     loader.exec_module(module)
     return module
@@ -84,7 +80,6 @@ def wait_for(predicate, timeout=2.0):
 
 
 # covers: desktop.rungic-link-android/E6
-@rungic.needs
 def test_the_control_socket_serves_the_viewer_session_and_pushes_the_phone_clipboard(tmp_path):
     session = Session()
     h = android_host(None)
@@ -182,7 +177,6 @@ def read_all(connection, size):
 
 
 # covers: desktop.rungic-link-android/E6
-@rungic.needs
 def test_clipboard_and_rotation_belong_to_the_computer_viewing_android_only(home):
     root, paths = home
     echo = socket.create_server(('127.0.0.1', 0))
@@ -347,7 +341,6 @@ def test_a_file_is_pulled_whole_and_the_stream_needs_the_android_grant(home):
 
 
 # covers: desktop.rungic-link-android/E7
-@rungic.needs
 def test_streaming_device_requests_go_to_the_device_backend_only():
     assert rungic_platform_transport.STREAM_OPS <= rungic_platform_transport.DEVICE_OPS
     assert rungic_platform_transport.endpoint({'op': 'files-read'}) == rungic_platform_transport.DEVICE_DEFAULT

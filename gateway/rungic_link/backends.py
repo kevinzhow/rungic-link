@@ -4,7 +4,7 @@
   device   the platform bridge's `status` (battery, network) and the device backend's `telephony
            state` (signal), through rungic_platform_transport
   sms      AndroidSmsBridge (`op: sms`, docs/107) through rungic_platform_transport, as rungic-sms does
-  calls    CallDaemon (`\\0com.rungic.calls.v1`, docs/63) through the voice agent's cellular_audio
+  calls    CallDaemon (`\\0com.rungic.calls.v1`, docs/63) through cellular_audio (the voice agent's)
   desktop  rungic-remote (the RemoteSurface Host on 127.0.0.1:3390) and its host.json
   android  Android's screen beyond its picture (docs/124 §7): rungic-android-host's control socket
            (clipboard, rotation) and the device backend's shared-storage files
@@ -30,40 +30,29 @@ from pathlib import Path
 from .identity import now_ms
 from .protocol import AUDIO_FORMAT, LinkError
 
-# Rungic's components the backends use are found where the Rungic image installs them
-# (rungic-plasma-bridges: rungic_platform_transport and rungic_services in Python's dist-packages;
-# rungic-voice-agent: /usr/lib/rungic-voice-agent). RUNGIC_SRC=<a Rungic checkout> adds its source
-# folders after them, for development and tests.
-RUNGIC_SRC = os.environ.get('RUNGIC_SRC')
-
-
-def rungic_source(folder):
-    return [Path(RUNGIC_SRC) / folder] if RUNGIC_SRC else []
-
+# The phone's clients the backends use (rungic_platform_transport, rungic_services, cellular_audio,
+# copied from Rungic) are the gateway's own, in platform/ beside the rungic_link package: first on
+# sys.path, before any copy Rungic installs.
+PLATFORM = Path(__file__).resolve().parent.parent / 'platform'
+sys.path.insert(0, str(PLATFORM))
 
 log = logging.getLogger('rungic-link')
 
 
-def load_module(name, candidates):
-    """An installed module, or one from the places it is installed to / lives in the source tree."""
+def load_module(name):
+    """The gateway's own copy of a module in platform/, or None when it is missing."""
     try:
         return importlib.import_module(name)
     except ImportError:
-        pass
-    for folder in candidates:
-        if (Path(folder) / f'{name}.py').is_file():
-            if str(folder) not in sys.path:
-                sys.path.append(str(folder))
-            return importlib.import_module(name)
-    return None
+        return None
 
 
 def transport():
-    return load_module('rungic_platform_transport', rungic_source('shared/platform'))
+    return load_module('rungic_platform_transport')
 
 
 def cellular():
-    return load_module('cellular_audio', ['/usr/lib/rungic-voice-agent', *rungic_source('agent/assistant')])
+    return load_module('cellular_audio')
 
 
 # ---- device ---------------------------------------------------------------------------------------
