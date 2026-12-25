@@ -207,7 +207,7 @@ Android 应用 ──(rl-ctl/1)──▶ 手机网关 ──(双向 TLS)──�
 |---|---|
 | 中继 | `relay/Sources/RungicPushRelay/FCM.swift`（服务账号、OAuth2 访问令牌、FCM v1 消息与发送）、`FCMCheckCommand.swift`（`fcm-check`）、`Relay.swift`（登记与两个推送接口按记录选 APNs 或 FCM）、`Store.swift`（`fcmToken`）、`Config.swift`、`Configure.swift`；依赖加 `vapor/jwt-kit` 5.9.2（RS256 签名）和 AsyncHTTPClient |
 | 网关 | `push.py`（`check_registration` 认 `platform: android`、`RelayClient.register` 发 Android 的体、`call_token`/`text_token` 选令牌）、`identity.py`（三种令牌都没了才删登记）、`gateway.py`（`peers` 多显示 `fcm`） |
-| Android 原生 | `LinkPush.kt`（令牌、`pushInfo`、收到消息；`LinkMessagingService`）、`PushSeal.kt`（解密与读消息，JVM 测试）、`CallPlan.kt` / `TelecomCalls.kt`（推送来的待确认来电）、`LinkNotifications.kt`（`push-sms`）、`app/android/app/google-services.json` |
+| Android 原生 | `LinkPush.kt`（令牌、`pushInfo`、收到消息；`LinkMessagingService`）、`PushSeal.kt`（解密与读消息，JVM 测试）、`CallPlan.kt` / `TelecomCalls.kt`（推送来的待确认来电）、`LinkNotifications.kt`（`push-sms`）、`Conversations.kt`（只配一台时的短信）、`app/android/app/google-services.json` |
 | Dart | 不变：`LinkCapabilities.android.pushes` 改为真，`PushRegistration` 照 iOS 的流程走 |
 
 ### 13.2 为什么用原生 FirebaseMessagingService，不用 FlutterFire
@@ -261,6 +261,7 @@ Android 应用 ──(rl-ctl/1)──▶ 手机网关 ──(双向 TLS)──�
 | 来电推送的 TTL 是 60 秒，iOS 是 0 | `FCM.swift` `AndroidNotifications.callTTL` | 我们的选择：FCM 的 TTL 0 在设备睡着时直接丢弃（https://firebase.google.com/docs/cloud-messaging/customize-messages/setting-message-lifespan：“a ttl value of 0 means messages that can't be delivered immediately are discarded”），60 秒覆盖一通来电响的时间 |
 | 推送来的来电不需要“每条都报一通来电” | `CallPlan.kt` `pushed`（已在响或被拒的不再响） | 系统：iOS 的 PushKit 要求每条 VoIP 推送都报给 CallKit，Telecom 没有这个要求；用户看到的一样 |
 | 短信推送也会拉起连接（`LinkService.start`） | `LinkPush.kt` `LinkMessagingService.onMessageReceived` | 我们的选择（Alice 的任务书：高优先级消息唤醒连接）；iOS 的提醒推送不唤醒应用。用户看不到差别，连上后短信页是新的 |
+| 只配了一台手机时，推送来的短信并进会话的通知（带“回复”，允许时是泡泡） | `LinkPush.kt` `received`、`Conversations.kt` | 系统：对话泡泡只有 Android 有（docs/123 “Android：对话泡泡”）；配了几台时和 iPhone 一样单独一条 |
 | 设置里有“后台运行”（电池优化、厂商自启动） | `settings_page.dart` `_backgroundSection` | 系统：电池优化和厂商的自启动开关只有 Android 有（https://developer.android.com/training/monitoring-device-state/doze-standby） |
 | 应用被“强行停止”后收不到推送 | — | 系统：Android 不把广播（包括 FCM）发给处于停止状态的应用（https://developer.android.com/about/versions/android-3.1#launchcontrols，“Launch controls on stopped applications”）；ColorOS 等在划掉应用时可能这样做，所以要在自启动里放行 |
 

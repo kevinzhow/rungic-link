@@ -573,7 +573,7 @@ Kevin：“edge to edge 兼容没做好”。Android 15 起，targetSdk 35 的�
 
 - **引擎与常驻**：FlutterEngine 放在 `LinkApplication` 里，Activity 只是它的窗口，关掉界面 Dart 和到手机的 TLS 连接照常。配对进行中和配对后 `LinkService` 是前台服务，常驻通知就是 Mac 菜单栏图标（标题是电量，正文是手机名、走的哪条路、网络）。为什么要前台服务：不然 Activity 退到后台后进程随时被杀，`call.state`、`sms.received` 收不到，来电和新短信也就没有通知。配对途中也要：Android 15 起没有前台服务的后台应用被断网、socket 被系统销毁（模拟器 API 36 上 `dumpsys netpolicy` 显示该 uid `blocked=APP_BACKGROUND`），人切去别的应用看数字时配对连接在 7 秒内就断了，回来只能重新发起（2026-12-22 Kevin 的 OPPO 连换四组数字就是这样）。Dart 的 `status` 在配对进行中按已配对发，通知正文是“正在配对…”；配对结束就收起。类型 `connectedDevice`（和另一台设备保持连接）；有通话在这台设备上时加 `phoneCall`，通话声音转到这台设备时再加 `microphone`，否则退到后台麦克风会被系统静音。被系统杀掉后重新拉起、开机自启，见下面“Android：系统通话与常驻”。
 - **钥匙**：`keychain` 的值用 Android Keystore 里的 AES-256-GCM 密钥加密（值的名字作附加数据），密文存在应用私有的 SharedPreferences；`allowBackup=false`，不备份、不迁移。
-- **通知**：渠道“短信”（高，带“回复”输入框，在通知里回复走 `notificationAction reply`）、“来电”（高，系统铃声，重复到接听、拒接或撤回）、“连接状态”（低，常驻）、“其他”。来电在允许全屏通知时用 `Notification.CallStyle`（系统的接听 / 拒接按钮）加全屏 Intent，锁屏时亮屏并显示电话页，通话结束后不再显示在锁屏上；不允许全屏时是带“接听 / 挂断”的普通高优先级通知。为什么用 CallStyle：模拟器（API 36）上普通通知形式的来电在通知栏里已有短信时被系统归进同一个自动分组并标成静音，不响铃（`dumpsys notification` 里 `flags=…|SILENT`，`originalFlags` 没有）；CallStyle 不被这样分组。通知的 Intent 带 `rungiclink://notification/…` 只为让 PendingIntent 各不相同，`flutter_deeplinking_enabled=false`，否则点通知时 Flutter 把它当路由推入、抛异常。
+- **通知**：渠道“短信”（高，每个会话一条，带“回复”输入框，在通知里回复走 `notificationAction reply`；见下面“Android：对话泡泡”）、“来电”（高，系统铃声，重复到接听、拒接或撤回）、“连接状态”（低，常驻）、“其他”。来电在允许全屏通知时用 `Notification.CallStyle`（系统的接听 / 拒接按钮）加全屏 Intent，锁屏时亮屏并显示电话页，通话结束后不再显示在锁屏上；不允许全屏时是带“接听 / 挂断”的普通高优先级通知。为什么用 CallStyle：模拟器（API 36）上普通通知形式的来电在通知栏里已有短信时被系统归进同一个自动分组并标成静音，不响铃（`dumpsys notification` 里 `flags=…|SILENT`，`originalFlags` 没有）；CallStyle 不被这样分组。通知的 Intent 带 `rungiclink://notification/…` 只为让 PendingIntent 各不相同，`flutter_deeplinking_enabled=false`，否则点通知时 Flutter 把它当路由推入、抛异常。
 - **通话声音**：`AudioRecord`（`VOICE_COMMUNICATION`）加系统的 `AcousticEchoCanceler`、`NoiseSuppressor`、`AutomaticGainControl`（有就挂上），`AudioTrack`（`USAGE_VOICE_COMMUNICATION`），通话期间 `MODE_IN_COMMUNICATION`；上行 24 kHz 单声道 s16le，每 20 ms 一块 960 字节（`Chunker`，JVM 测试）。“回声消除”开关在 Android 上就是这三个效果器开不开（`enabled`）。扬声器用 `setCommunicationDevice`；通话登记在 Telecom 时（下面“Android：系统通话与常驻”）不设通话模式也不碰 `setCommunicationDevice`，路由交给 Telecom。
 - **权限**（都在用到时才问）：`INTERNET`；`CHANGE_WIFI_MULTICAST_STATE`（局域网 NSD 发现，也是 Android 14 对 connectedDevice 前台服务要求的前提权限之一）；`RECORD_AUDIO`（第一次开始通话声音时问，拒绝时通话照常、上行是静音）；`MODIFY_AUDIO_SETTINGS`（通话模式、扬声器）；`POST_NOTIFICATIONS`（手机第一次上线时问）；`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_CONNECTED_DEVICE`、`FOREGROUND_SERVICE_MICROPHONE`、`FOREGROUND_SERVICE_PHONE_CALL`（上面的前台服务）；`USE_FULL_SCREEN_INTENT`（来电全屏）；`MANAGE_OWN_CALLS`（自管理通话登记给 Telecom）；`RECEIVE_BOOT_COMPLETED`（开机自启）。（2026-12-23 起不再要 `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`：有了 FCM，不再直接请求电池优化豁免，见下面“推送（FCM）”。）不要电话、短信、通讯录权限：短信和电话都在 Rungic 手机上，这台设备只显示。
 - **远程桌面**：沿用 RemoteSurface 的 Android 做法，不另起构建。原生库用 RemoteSurface（不公开）在提交 0298a85（`pubspec.yaml` 的注释写明）上的 `native/build-android.sh` 按 ABI 编（FreeRDP 3.31.0、OpenSSL 3.5.0、OpenH264 2.6.0、Opus 1.5.2，NDK，API 29），`tool/build-android.sh` 从 `RUNGIC_RDP_NATIVE` 把每个 ABI 的 `librdpbridge.so` 等复制进 `jniLibs/` 并检查不为空；`RdpTexturePlugin.kt`（提交 0298a85）、`VideoTextures.kt`（提交 ef31d89）是 RemoteSurface 同名文件的原样副本（JNI 绑定在 `dev.kevinzhow.rdp_client` 包名上，所以包名不改）。每个会话有自己的画面位（纹理或 SurfaceView，`nativeDetachSurface` 带会话），所以几个远程桌面标签同时开着都在画；Activity 没了而引擎还在时，插件给那个会话发 `pictureLost`（见“电脑端：几台手机”的“远程桌面：每个会话一个画面”）。画面是 Flutter 下面的 SurfaceView，`remote_surface_kit` 在画面处清出一个洞；所以 Activity 透明，远程桌面页自己画底色，打开时 `RungicFrame` 不画窗口底色（`LinkCapabilities.videoBelow`，否则洞里是白的）。
@@ -641,7 +641,7 @@ Kevin：“edge to edge 兼容没做好”。Android 15 起，targetSdk 35 的�
 - **原生 `FirebaseMessagingService`，不用 FlutterFire**：Dart 的引擎在 `LinkApplication` 里，推送来了要在 Dart 之前、在高优先级 FCM 给的后台启动窗口里先 `LinkService.start(ctx, "push")`；FlutterFire 的后台处理在另一个 isolate 里，碰不到 `PhoneLink`。代码：`android/.../LinkPush.kt`（`LinkPush`、`LinkMessagingService`）、`PushSeal.kt`（解封，纯逻辑）。
 - **和 iPhone 同一条 Dart 路**：令牌变了 → `pushChanged` → Dart 的 `PushRegistration` 读 `pushInfo`（`platform: android`、`fcmToken`、`topic`、`sealKey`）→ `push.register`（§5.5）。推送来的来电 → `pushWake` → Dart 马上连网关，和 iPhone 的 VoIP 唤醒同一段代码。
 - **来电照 iPhone 的 CallKit 做法**：推送一到就在 Telecom 里响（号码来自加密载荷，没有就“来电”），连上后清单里有它就转正；10 秒没等到就结束，通知“连不上手机，这通来电没法在这里接”。在等的时候按的接听、挂断先记着，转正后发出（`CallPlan.pushed`、`expire`、`hold`）。
-- **短信**：推送里的加密载荷解开后由应用自己发通知（标题是联系人名或号码，副标题号码，正文短信内容），和 iPhone 通知扩展显示一样；解不开时“新短信”。
+- **短信**：推送里的加密载荷解开后由应用自己发通知。只配了一台手机时并进那个会话的通知（下面“Android：对话泡泡”）；配了几台时推送不说是哪台，单独一条（标题是联系人名或号码，副标题号码，正文短信内容），和 iPhone 通知扩展显示一样。解不开时“新短信”。
 - 数据消息、高优先级；不发通知消息（应用在后台时通知消息由系统直接显示，应用拿不到）。
 - 去掉了直接请求电池优化豁免（`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` 和第一次连上时的说明）：依据上面 Doze 那条，能用 FCM 的应用直接请求豁免不被接受。设置页的入口留着，改成打开系统设置页。
 - **没有 GMS 的手机**（国行多数）收不到 FCM，只能靠常驻连接；Kevin 的 OPPO 有 Google 服务（Kevin 说的，没核）。
@@ -671,6 +671,59 @@ Kevin：“edge to edge 兼容没做好”。Android 15 起，targetSdk 35 的�
 ### 检查
 
 `android/app/src/test/kotlin/com/rungic/link/CallPlanTest.kt`（`gradlew :app:testDebugUnitTest`：CallPlan 的各步骤、Endpoints、自启动说明、是否常驻）；`test/android_calls_test.dart`（Android 的能力、SIM 保持后 `release` 再 `takeOver`、不自己问电池豁免、设置里的“后台运行”，Mac 上没有）。
+
+## Android：对话泡泡（2026-12-26）
+
+每个短信会话在 Android 上是一条通知；用户允许时，它同时是一个系统的消息气泡（Bubbles API）：圆形泡泡浮在别的应用上，点开是这一个会话，可以看和回复。用的是系统的气泡，不是自己画的悬浮窗，不要 `SYSTEM_ALERT_WINDOW`。依据：<https://developer.android.com/develop/ui/views/notifications/bubbles>、<https://developer.android.com/develop/ui/views/notifications/conversations>。
+
+### 代码位置
+
+- `android/.../Conversation.kt`：纯逻辑（JVM 测试）。会话是哪个（手机 id + 号码，`+86` 和空格不算；同一个号码在两台手机上是两个会话）、没读的短信怎么攒、什么时候算读过、圆图标上写什么、设置里显示什么状态。
+- `android/.../Conversations.kt`：每个会话一条 `MessagingStyle` 通知，配一个长期的分享快捷方式（带 `Person`）和 `BubbleMetadata`；撤回、重发、从系统还留着的通知恢复。
+- `android/.../Bubbles.kt`：泡泡的 Flutter 引擎（`Bubbles`）和窗口（`BubbleActivity`）。
+- `lib/src/app/bubble_relay.dart`：应用一端 `BubbleHost`，泡泡一端 `RelayedLink`（一个 `PhoneLink`）。`lib/src/ui/bubble_page.dart`：泡泡里的页面，就是短信页的会话部分（`SmsPage(alone: true)`），没有另画界面。
+
+### 泡泡用自己的引擎
+
+应用只有一个 FlutterEngine，到手机的连接都在里面，它画在 MainActivity 的窗口里。一个引擎同时只能画一个窗口，泡泡却可以在 MainActivity 上面打开（分屏、折叠屏时也一样）：把引擎挪给泡泡，后面的 Link 就是空白。所以每个打开的泡泡有一个轻的引擎（`FlutterEngineGroup`，入口 `bubbleMain`），和主引擎共用代码和字体（<https://docs.flutter.dev/add-to-app/multiple-flutters>）。
+
+泡泡的引擎没有连接，也读不到身份私钥。它问手机的每件事走通道 `rungic_link/bubble` 到主引擎，由那台手机唯一的一条连接发出；手机的状态和新短信反过来告诉它。因为转接在 `PhoneLink` 这一层，`SmsCenter` 和短信页一行不用分叉。
+
+引擎不销毁，泡泡没了就留给下一个用：反复建、销毁引擎每次漏约 0.6–1.2 MB 原生内存（2026-12-25，build-host 模拟器）。留着的引擎不再持有上一个会话的内容。收起的泡泡，Android 16 只停下它的 Activity，不销毁，所以“正在看”按 Activity 是否可见算，不按它在不在。
+
+### 行为
+
+- **已读**：在泡泡里看过，手机上标已读，通知从通知栏消失，泡泡留着；下一条短信从新的一列开始。在 Link 里或手机上看过，通知和收起的泡泡一起撤掉（每次刷新会话列表后的 `readOnPhone`）。以前短信通知只在点它时消失。
+- **回复**：通知上的“回复”和以前一样，推送来的短信现在也有。连接断着时按的回复最多等 15 秒（`SmsCenter.replyWait`），再不行发通知说没有发出；不会重发。
+- **没有允许泡泡**（Android 16 默认不允许）、锁屏时、Android 11 以前：就是一条普通的会话通知，内容和按钮一样。
+- **设置 › 后台运行 › 对话泡泡**：显示“已允许”“选定的会话”“去打开”或“系统里关着”，点了打开系统的气泡设置页。设备没有这个功能时没有这一行。
+- **圆图标**：Link 里没有头像，画的是名字的第一个字，没有名字时是号码后四位；底色一台手机时是 Link 的深色，几台时是那台手机的颜色。角上的应用标由系统加。
+- **来电**不进泡泡，通知不变。
+- 泡泡不让应用活得更久，让连接一直在的是 `LinkService`。
+- 早先试过的悬浮窗留下的渠道 `sms-overlay`、`call-overlay` 启动时删掉。
+
+### 和 iPhone、电脑端不一样的地方
+
+- 每个会话一条通知、对话泡泡、设置里那一行：只有 Android 有。系统决定：iOS 和 macOS 没有这样的气泡。iPhone 和电脑上仍是每条短信一条通知，看过以后也不自动撤。
+- 泡泡外面的一圈（位置、大小、“管理”、“+”、第一次用时的两段说明）是系统画的，应用改不了。
+- 长按桌面图标会列出最近的会话：系统把会话的快捷方式显示在那里。
+
+### 已知限制
+
+- 配了几台手机时，推送来的短信不进会话和泡泡（推送不说是哪台，见“电脑端：几台手机”的已知限制）。要改得在加密载荷里加上手机 id。
+- 连接断着、应用又刚被系统重启时，点开泡泡看到的是“离线”和“正在读取…”，推送来的那条短信只在通知里。连上以后就有。
+
+### 在模拟器上看过的（2026-12-26，build-host，API 36 x86_64，本地替身网关）
+
+release 构建：没有允许时的普通通知；允许后一个、两个泡泡，浮在系统设置上；Link 开在后面时打开泡泡，后面的列表照常显示和更新；在泡泡里回复，网关收到；开着时来新短信；两台手机同一个号码是两个泡泡，回复各走各的；在 Link 里看过后泡泡撤掉；应用进程被杀后点泡泡，重新起来、读到会话、能发；锁屏上是普通通知；推送（假令牌，替身直接投递）一台和两台手机；深色。两个泡泡打开后进程的 PSS 从 95 MB 到 115 MB。新引擎的泡泡从点到画出 2.0–2.8 秒，留着的引擎 1.6 秒（模拟器，机器当时很忙；真机没有量过）。
+
+API 30（同一天）：没有允许时是普通通知，允许后有泡泡、能打开；整个设备的气泡开关关掉时，设置里仍显示“去打开”（`areBubblesEnabled` 从 API 31 才有）。
+
+没有看过：API 29；真机；厂商系统（ColorOS 等可能去掉或改了气泡）；分屏和折叠屏；带远程桌面引擎的构建（`MainActivity` 没有改动）。
+
+### 检查
+
+`ConversationTest.kt`（会话、攒短信、已读、图标、状态）；`test/bubble_test.dart`（两端的转接、泡泡里只有那个会话、发送、已读、收起、离线和重试、引擎再用）；`test/android_calls_test.dart`（设置那一行）。
 
 ## Android：通话没有声音（2026-12-23）
 
@@ -889,7 +942,7 @@ QML → `AgentClient.request("Link…")`（应用已有的 D-Bus 客户端）→
 
 ### 短信通知
 
-- 通知 id 和按钮都带手机 id，“回复”从收到短信的那台发出。点通知打开那个会话。
+- 通知 id 和按钮都带手机 id，“回复”从收到短信的那台发出。点通知打开那个会话。Android 上每台手机的每个会话一条通知（“Android：对话泡泡”）。
 - 旧通知（升级前留下、不带手机的按钮）：只有旧文件里那一台（`legacy`）接，并且只在它还配对着时。别的情况下（57cb8211 那一版的文件、`legacy` 那台已移除）看不出是哪台收到的，就不发，第一台发一条通知说“短信没有发出：这条通知来自旧版本，看不出是哪台手机收到的。请在 Rungic Link 里打开会话回复。”。理由：只配过一台的版本发的通知一定是那一台的；57cb8211 那一版的通知不带手机，猜哪台都可能发错号码，宁可不发（`Unmarked`，`lib/src/app/sms_center.dart`）。
 
 ### 远程桌面：每个会话一个画面
@@ -916,6 +969,7 @@ QML → `AgentClient.request("Link…")`（应用已有的 D-Bus 客户端）→
 推送（iOS 的 VoIP、Android 的 FCM）不说是哪台手机：载荷里只有手机自己的通话 id 和加密的号码（125 §7、§13.3）。因此：
 
 - 推送报给 CallKit 或 Telecom、后来列表里没有的来电，要等所有手机都重新列过才算结束。某台一直连不上时，要等 10 秒超时。
+- Android 上推送来的短信单独一条通知，不并进会话（只配了一台时并进去）。
 - 推送来的来电在列表到之前不写手机名；列表里有了它（转正）时补上：iOS 改 CallKit 的名字（`CallKitCalls.confirm`），Android 改来电通知的标题为“来电 · 手机名”（`CallPlan.Step.Confirmed.phone`；Telecom 里登记的名字不改，自管理通话 Telecom 本身不显示）。
 
 ### 检查
