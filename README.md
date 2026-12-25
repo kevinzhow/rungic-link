@@ -34,6 +34,7 @@ What each can do is in [The gateway and Rungic](#the-gateway-and-rungic).
 | `app/` | The Flutter client for macOS, iOS and Android (`rungic_link_desktop`), with its Swift package `app/packages/rungic_link_native` |
 | `packages/rungic_ui/` | Rungic's design system for Flutter (tokens, components, icons), a mirror of Rungic's `desktop/design` |
 | `gateway/` | The gateway the apps pair with and talk to (Python's standard library; python3-dbus if it is there), its launchers, its user unit and its tests |
+| `services/` | Rungic's phone services, copied from Rungic: calls, device, clipboard and Android's screen, and the launcher that starts them as Android's shell user; built with scrcpy's server into one APK (`services/build-apk.sh`), with their tests (`services/test.sh`) |
 | `relay/` | The push relay between gateways and APNs/FCM (Swift, Vapor) |
 | `docs/` | The protocol and the design: [123](docs/123-rungic-link.md) (pairing, connection, texts, calls, remote desktop), [125](docs/125-rungic-link-push.md) (pushes) |
 

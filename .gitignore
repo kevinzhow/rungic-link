@@ -3,3 +3,4 @@ __pycache__/
 .pytest_cache/
 /.rungic/
 .DS_Store
+/services/.build/
