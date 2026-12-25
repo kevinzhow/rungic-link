@@ -70,6 +70,7 @@ class HelperStatus {
     this.heartbeatAt,
     this.gateway = const GatewayStatus(),
     this.pairing = const PairingStatus(),
+    this.background,
   });
 
   final LinkPhase phase;
@@ -133,6 +134,9 @@ class HelperStatus {
   /// A Link computer's pairing (always open), 配对新设备 and the 配对连接 list (PairingSource.kt).
   final PairingStatus pairing;
 
+  /// Whether Android lets the helper run in the background; null until the Android side says.
+  final BackgroundStatus? background;
+
   bool get running => phase == LinkPhase.running;
 
   static HelperStatus fromMap(Map<Object?, Object?> map) {
@@ -165,8 +169,30 @@ class HelperStatus {
       heartbeatAt: beat > 0 ? DateTime.fromMillisecondsSinceEpoch(beat) : null,
       gateway: map['gateway'] is Map ? GatewayStatus.fromMap(map['gateway'] as Map<Object?, Object?>) : const GatewayStatus(),
       pairing: map['pairing'] is Map ? PairingStatus.fromMap(map['pairing'] as Map<Object?, Object?>) : const PairingStatus(),
+      background: map['background'] is Map ? BackgroundStatus.fromMap(map['background'] as Map<Object?, Object?>) : null,
     );
   }
+}
+
+/// What keeps the 网关连接 up while the helper is not on screen (BackgroundCare.kt).
+class BackgroundStatus {
+  const BackgroundStatus({required this.batteryExempt, this.restricted = false, this.autostart});
+
+  /// Left out of Android's battery optimisation, which cuts an app's network with the screen off.
+  final bool batteryExempt;
+
+  /// The user or the system restricted the helper's background use: its foreground services stop
+  /// as soon as it leaves the screen, exempt or not.
+  final bool restricted;
+
+  /// Where this maker's own autostart switch is, in plain words; null when the maker has none known.
+  final String? autostart;
+
+  static BackgroundStatus fromMap(Map<Object?, Object?> m) => BackgroundStatus(
+    batteryExempt: m['batteryExempt'] == true,
+    restricted: m['restricted'] == true,
+    autostart: m['autostart'] as String?,
+  );
 }
 
 /// The actions the pages can ask for. Each returns at once; the outcome arrives as a new
@@ -209,6 +235,12 @@ abstract class HelperNative {
 
   /// Opens the vendor's autostart page when the helper knows it (moto: 应用自启), else app info.
   Future<void> openAutostart();
+
+  /// Android's own dialog: may the helper ignore battery optimisation.
+  Future<void> requestBatteryExemption();
+
+  /// The helper's page in Settings, where a background restriction is lifted.
+  Future<void> openAppSettings();
   Future<void> setIntroSeen();
 
   /// 登记 at [address] (what the user typed): the 6 digits come as [GatewayRegistration.code].
@@ -279,6 +311,10 @@ class ChannelHelperNative implements HelperNative {
   Future<void> allowHost(String host) => _call('allowHost', {'host': host});
   @override
   Future<void> openAutostart() => _call('openAutostart');
+  @override
+  Future<void> requestBatteryExemption() => _call('requestBatteryExemption');
+  @override
+  Future<void> openAppSettings() => _call('openAppSettings');
   @override
   Future<void> setIntroSeen() => _call('setIntroSeen');
   @override

@@ -76,6 +76,10 @@ class _HomePageState extends State<HomePage> {
           const SizedBox(height: RungicTokens.spaceM),
           RNotice(notice, tone: RTone.attention),
         ],
+        if (_backgroundNotice(s) case final notice?) ...[
+          const SizedBox(height: RungicTokens.spaceM),
+          notice,
+        ],
         const RSectionLabel('网关', inset: RungicTokens.spaceXs),
         RListGroup(children: [_gatewayRow(context, s.gateway)]),
         const SizedBox(height: RungicTokens.spaceS),
@@ -140,14 +144,68 @@ class _HomePageState extends State<HomePage> {
           RListRow(
             title: '应用自启',
             subtitle: '开机后助手自己运行，手机重启后才能自己启动本机服务\n'
-                '助手看不到它开没开：moto 在 设置 › 应用 › 应用运行 › 应用自启；OPPO、小米、vivo 等叫「自启动」',
+                '${s.background?.autostart ?? '助手看不到它开没开：moto 在 设置 › 应用 › 应用运行 › 应用自启；OPPO、小米、vivo 等叫「自启动」'}',
+            subtitleMaxLines: 6,
             trailing: (_) => RPillButton(label: '去系统设置', compact: true, onPressed: native.openAutostart),
           ),
         ]),
         const SizedBox(height: RungicTokens.spaceS),
         helperNote('「去系统设置」打开助手的应用信息页；应用自启的开关在厂商自己的设置里。'),
+        ..._backgroundSection(s),
       ])),
     ]));
+  }
+
+  /// What stands in the way of the 网关连接 staying up off screen, with the one page that changes it.
+  /// Not while the gateway wants 登记 again: nothing is kept up then, and its own notice says what to do.
+  Widget? _backgroundNotice(HelperStatus s) {
+    final b = s.background;
+    final g = s.gateway;
+    if (b == null || !g.configured || g.phase == GatewayPhase.mismatch || g.phase == GatewayPhase.notRecognized) return null;
+    if (b.restricted) {
+      return RNotice(
+        '手机限制了助手在后台运行：一离开这一页，网关连接就会断，电脑收不到来电和短信。去设置里点电池那一项，允许后台使用。',
+        tone: RTone.attention,
+        action: RPillButton(label: '去设置', compact: true, onPressed: native.openAppSettings),
+      );
+    }
+    if (b.batteryExempt) return null;
+    return RNotice(
+      '屏幕关上一阵后，手机可能断开网关连接，电脑就收不到来电和短信。允许助手不受电池优化限制，可以避免。',
+      action: RPillButton(label: '允许', compact: true, onPressed: native.requestBatteryExemption),
+    );
+  }
+
+  /// 后台运行, as in Rungic Link's settings; only with a gateway, whose connection is what has to stay up.
+  /// Restricted: that row alone, since lifting it comes first and 「无限制」 there is the exemption too.
+  List<Widget> _backgroundSection(HelperStatus s) {
+    final b = s.background;
+    if (b == null || !s.gateway.configured) return const [];
+    return [
+      const RSectionLabel('后台运行', inset: RungicTokens.spaceXs),
+      RListGroup(children: [
+        if (b.restricted)
+          RListRow(
+            title: '允许在后台运行',
+            subtitle: '现在被限制了：一离开这一页，网关连接就会断。在打开的页面里点电池那一项，选「无限制」或打开「允许后台使用」',
+            subtitleMaxLines: 5,
+            value: '去设置',
+            dot: RDot.negative,
+            accessory: RAccessory.external,
+            onTap: native.openAppSettings,
+          )
+        else
+          RListRow(
+            title: '不受电池优化限制',
+            subtitle: b.batteryExempt ? '助手不在屏幕上时也连着网关，来电和短信马上到电脑' : '没有允许时，屏幕关上一阵后手机可能断开网关连接，电脑收不到来电和短信',
+            subtitleMaxLines: 3,
+            value: b.batteryExempt ? '已允许' : '去设置',
+            dot: b.batteryExempt ? RDot.positive : RDot.none,
+            accessory: b.batteryExempt ? RAccessory.none : RAccessory.external,
+            onTap: b.batteryExempt ? null : native.requestBatteryExemption,
+          ),
+      ]),
+    ];
   }
 
   /// The 网关 row (design §2.2): 没填 / 连着 / 正在连 / 连不上 / 身份对不上 / 不认.
@@ -362,9 +420,11 @@ String wiredSilentText(HelperStatus s, DateTime now) {
 }
 
 /// The page's title (Kevin 2026-12-23): no gateway, or the 网关连接 up → the 本机服务's title as
-/// before; a gateway registered and not connected → that first.
+/// before; a gateway registered and not connected → that first. Connected, but Android restricts the
+/// helper in the background: not 「都开好了」, since the connection drops off screen.
 String homeTitle(HelperStatus s) {
   final g = s.gateway;
+  if (g.configured && g.connected && s.running && (s.background?.restricted ?? false)) return '后台运行被限制了';
   if (!g.configured || g.connected) return servicesTitle(s);
   return switch (g.phase) {
     GatewayPhase.mismatch => '网关身份对不上',
