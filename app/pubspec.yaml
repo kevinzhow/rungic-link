@@ -42,7 +42,7 @@ dependencies:
   remote_surface_kit:
     git:
       url: https://github.com/kevinzhow/RemoteSurfaceKit
-      ref: 3ff8bf8fd0abf8cf2958380a97551147777069d9
+      ref: 1a629665b06e97e77e02d543d7849d894bf5a57a
 
 dev_dependencies:
   flutter_test:

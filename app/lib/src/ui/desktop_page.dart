@@ -20,6 +20,75 @@ import 'app.dart';
 import 'phone_look.dart';
 import 'shell.dart' show gatewayHost;
 
+bool _isLocalIpv4(List<int> b) {
+  if (b.length != 4) return false;
+  // Loopback (RFC 1122).
+  if (b[0] == 127) return true;
+  // Private-use IPv4 (RFC 1918).
+  if (b[0] == 10) return true;
+  if (b[0] == 172 && b[1] >= 16 && b[1] <= 31) return true;
+  if (b[0] == 192 && b[1] == 168) return true;
+  // Link-local IPv4 (RFC 3927).
+  if (b[0] == 169 && b[1] == 254) return true;
+  return false;
+}
+
+bool _isLocalIpv6(InternetAddress ip) {
+  if (ip.isLoopback) return true;
+  final b = ip.rawAddress;
+  if (b.length != 16) return false;
+  // Link-local IPv6 (RFC 4291, fe80::/10).
+  if (b[0] == 0xfe && (b[1] & 0xc0) == 0x80) return true;
+  // Unique local IPv6 (RFC 4193, fc00::/7).
+  if ((b[0] & 0xfe) == 0xfc) return true;
+  // IPv4-mapped IPv6 (RFC 4291, ::ffff:0:0/96).
+  var mapped = b[10] == 0xff && b[11] == 0xff;
+  for (var i = 0; mapped && i < 10; i++) {
+    if (b[i] != 0) mapped = false;
+  }
+  if (mapped) return _isLocalIpv4(b.sublist(12, 16));
+  return false;
+}
+
+/// Whether [host] identifies a local-network address or mDNS/loopback hostname,
+/// excluding RFC 6598 CGNAT, unspecified addresses, and public WAN hosts.
+bool isLocalNetworkHost(String host) {
+  var trimmed = host.trim();
+  if (trimmed.isEmpty) return false;
+  if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+    trimmed = trimmed.substring(1, trimmed.length - 1);
+  }
+  if (trimmed.isEmpty) return false;
+  final dnsName = (trimmed.endsWith('.') ? trimmed.substring(0, trimmed.length - 1) : trimmed).toLowerCase();
+  if (dnsName == 'localhost' ||
+      (dnsName.endsWith('.localhost') && !dnsName.startsWith('.') && !dnsName.contains('..'))) {
+    return true;
+  }
+  if (dnsName.endsWith('.local') &&
+      dnsName.length > '.local'.length &&
+      !dnsName.startsWith('.') &&
+      !dnsName.contains('..')) {
+    return true;
+  }
+  final zone = trimmed.indexOf('%');
+  final addr = zone >= 0 && trimmed.contains(':') ? trimmed.substring(0, zone) : trimmed;
+  final ip = InternetAddress.tryParse(addr);
+  if (ip == null) return false;
+  if (ip.type == InternetAddressType.IPv4) return _isLocalIpv4(ip.rawAddress);
+  if (ip.type == InternetAddressType.IPv6) return _isLocalIpv6(ip);
+  return false;
+}
+
+/// Android screen stream profile (`lan` or `mesh`) for [endpoint].
+String screenProfileForEndpoint(Endpoint? endpoint) {
+  if (endpoint == null) return 'mesh';
+  return switch (endpoint.route) {
+    LinkRoute.lan => 'lan',
+    LinkRoute.mesh => 'mesh',
+    LinkRoute.manual => isLocalNetworkHost(endpoint.host) ? 'lan' : 'mesh',
+  };
+}
+
 /// One phone's remote screen (docs/123 §5.4, §7), the body of its tab in 远程桌面
 /// ([DesktopSection]): `desktop.session` gives the RDP login and the Host certificate's
 /// fingerprint, a loopback port carries the RDP bytes over `rl-rdp/1`, and RemoteSurfaceKit's
@@ -34,7 +103,14 @@ import 'shell.dart' show gatewayHost;
 /// also gets the emulator's side bar and shortcuts, the Mac's input method, two-way clipboard, file
 /// drop and the files panel while it is on view (docs/124 §7).
 class DesktopPage extends StatefulWidget {
-  const DesktopPage({required this.services, required this.phone, this.screen = 'desktop', this.shown = true, super.key});
+  const DesktopPage({
+    required this.services,
+    required this.phone,
+    this.screen = 'desktop',
+    this.shown = true,
+    @visibleForTesting this.controllerFactory,
+    super.key,
+  });
 
   final Services services;
   final PhoneSession phone;
@@ -44,6 +120,9 @@ class DesktopPage extends StatefulWidget {
 
   /// Its tab is the one on view, in 远程桌面 on view.
   final bool shown;
+
+  @visibleForTesting
+  final RdpSessionController Function()? controllerFactory;
 
   @override
   State<DesktopPage> createState() => _DesktopPageState();
@@ -120,19 +199,16 @@ class _DesktopPageState extends State<DesktopPage> {
     try {
       final RdpSessionController controller;
       try {
-        controller = _controller ??= RdpSessionController()..addListener(_sessionChanged);
+        controller = _controller ??= (widget.controllerFactory?.call() ?? RdpSessionController())..addListener(_sessionChanged);
       } on Object catch (e) {
         throw LinkError('unavailable', '远程桌面引擎没有打包进这个应用（$e）');
       }
       final screen = _screen;
       // Android's clipboard goes through scrcpy's own messages (§7.3), not the RDP mirror.
       controller.clipboardSync = screen != 'android';
-      // Android's picture size and rate follow the path to the phone (docs/124 §7 profile): the full
-      // picture when the phone was found on this LAN, the smaller one on any other path (a VPN, a
-      // routed network), whatever the address looks like.
-      final profile = screen == 'android'
-          ? (widget.phone.link.endpoint?.route == LinkRoute.lan ? 'lan' : 'mesh')
-          : null;
+      // Android's picture size and rate follow the path to the phone (docs/124 §7 profile):
+      // full LAN profile for LAN discovery or local-network manual addresses, mesh profile otherwise.
+      final profile = screen == 'android' ? screenProfileForEndpoint(widget.phone.link.endpoint) : null;
       final session = DesktopSession.fromJson(await widget.phone.link.request('desktop.session', {
         'screen': screen,
         'profile': ?profile,
@@ -333,7 +409,8 @@ class _DesktopPageState extends State<DesktopPage> {
           child: SessionView(
             key: ValueKey(_screen),
             controller: _controller!,
-            pointerMode: PointerMode.touch,
+            pointerMode: can.touchFirst ? PointerMode.directTouch : PointerMode.touch,
+            zoomable: !can.touchFirst,
             autofocus: false,
             canRequestFocus: false,
           ),
@@ -475,7 +552,10 @@ class _DesktopPageState extends State<DesktopPage> {
             child: SessionView(
               key: ValueKey(_screen),
               controller: _controller!,
-              pointerMode: _screen == 'android' ? PointerMode.touch : PointerMode.trackpad,
+              pointerMode: _screen == 'android'
+                  ? (widget.services.capabilities.touchFirst ? PointerMode.directTouch : PointerMode.touch)
+                  : PointerMode.trackpad,
+              zoomable: !(_screen == 'android' && widget.services.capabilities.touchFirst),
             ),
           ),
         ],
