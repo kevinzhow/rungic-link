@@ -59,6 +59,7 @@ class CallCenter extends ChangeNotifier {
   late final StreamSubscription<Event> _events;
   late final StreamSubscription<NotificationAction> _actions;
   LinkStatus? _seen;
+  bool _reached = false;
   final _ringing = <String>{};
 
   List<Call> calls = const [];
@@ -285,7 +286,9 @@ class CallCenter extends ChangeNotifier {
   }
 
   void _linkChanged() {
-    if (link.status == _seen) return;
+    final back = link.reachable && !_reached;
+    _reached = link.reachable;
+    if (link.status == _seen && !back) return;
     _seen = link.status;
     switch (link.status) {
       case LinkStatus.online:

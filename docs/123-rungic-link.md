@@ -228,6 +228,7 @@ RemoteSurface 的可选 UDP 视频在这条路上不可用，v1 只走 TCP。
 - `app/lib/src/protocol/models.dart` 的 `GatewayLink` 读 `phoneLink` 和 `phone.link`，`PhoneLink.gatewayLink` 是它的当前值。
 - 状态行写“经 <网关地址>”，不写走哪条路。网关地址照用户填的原样显示（§2）。
 - 手机没连着网关时，状态行写“经 <网关地址> · <手机> 没连上 <网关地址>”，页面上方说短信、电话、通话声音都停着，来电这台电脑也收不到（`lib/src/ui/shell.dart` 的 `statusLine`、`OfflineNotice.gatewayDown`）。
+- 手机连回网关（`phone.link` 从 `down` 到 `up`）时，这台电脑重新取一次短信列表、`call.status` 和 `desktop.screens`；已经打开过的会话如果列表里有更新的短信，也重新取，但不标已读。判断用 `PhoneLink.reachable`：这台电脑连着网关，并且网关没说手机断开（2026-12-25：原来只在这台电脑自己连上网关时才取，手机断开又连回后内容停在断开前）。从别的应用回到 Link 时（所有平台一样）也重新取短信列表和 `call.status`，没连上的马上再连一次，不等下一次重试（`lib/src/app/phones.dart` 的 `catchUp`，`test/catch_up_test.dart`）。
 - 配对时的 `unavailable` 说“手机现在没连着网关，配不了：等它连回网关再试。”（`lib/src/ui/pair_page.dart` 的 `pairingProblem`）。配对页的提示说网关模式的手机会自己弹出数字（见“手机上的配对页”的“电脑端”）。
 - 远程桌面：网关模式的手机既没允许 `desktop` 也没允许 `android` 时，远程桌面照样能打开，那台手机那一组说在 Rungic 助手里怎么允许「Android 画面」（§5.4，`lib/src/ui/desktop_page.dart` 的 `NoScreens`，`test/desktop_list_test.dart`）。
 - 设置里 `android` 这一项的名字跟着网关列出的屏走：`desktop.screens` 里有 `android` 时叫「Android 画面」，没有时叫「取放文件」，和 Rungic 助手的说法一样（`lib/src/ui/settings_page.dart` 的 `_grantName`，`test/rungic_ui_test.dart`）。
