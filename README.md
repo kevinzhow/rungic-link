@@ -35,6 +35,7 @@ What each can do is in [The gateway and Rungic](#the-gateway-and-rungic).
 | `packages/rungic_ui/` | Rungic's design system for Flutter (tokens, components, icons), a mirror of Rungic's `desktop/design` |
 | `gateway/` | The gateway the apps pair with and talk to (Python's standard library; python3-dbus if it is there), its launchers, its user unit and its tests |
 | `services/` | Rungic's phone services, copied from Rungic: calls, device, clipboard and Android's screen, and the launcher that starts them as Android's shell user; built with scrcpy's server into one APK (`services/build-apk.sh`), with their tests (`services/test.sh`) |
+| `helper/` | Rungic 助手 (`rungic_helper`), copied from Rungic: the Android app that starts the services on a phone without root and links the phone to the gateway in gateway mode; built with the services APK as an asset (`helper/build-apk.sh`) |
 | `relay/` | The push relay between gateways and APNs/FCM (Swift, Vapor) |
 | `docs/` | The protocol and the design: [123](docs/123-rungic-link.md) (pairing, connection, texts, calls, remote desktop), [125](docs/125-rungic-link-push.md) (pushes) |
 
@@ -61,7 +62,8 @@ The gateway side of gateway mode is in this repository:
   `gateway/tests/test_rungic_link.py` and `app/test/gateway_mode_test.dart`.
 - What the gateway tells the apps about the phone in gateway mode: [docs/123 §10](docs/123-rungic-link.md).
 
-The helper app, and the design of its link to the gateway ([Rungic docs/129](https://github.com/kevinzhow/Rungic/blob/main/docs/129-gateway-mode.md)), are in Rungic.
+The helper app is in `helper/`, copied from Rungic; Rungic keeps its own copy until it switches to this one. The
+design of its link to the gateway ([Rungic docs/129](https://github.com/kevinzhow/Rungic/blob/main/docs/129-gateway-mode.md)) is in Rungic.
 
 What each kind of phone can do ("not tried" means there is no record of a test through the
 gateway yet):

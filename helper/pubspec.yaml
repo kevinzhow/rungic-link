@@ -1,0 +1,23 @@
+name: rungic_helper
+description: "Rungic 助手: on a phone without root, it holds the 授权方式 (有线授权 / 无线授权) that start the 本机服务 (docs/126)."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.13.0
+  flutter: ">=3.47.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  # Rungic's design system, shared with the Rungic Link app: packages/rungic_ui in this repository.
+  rungic_ui:
+    path: ../packages/rungic_ui
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
