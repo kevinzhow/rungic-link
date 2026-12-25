@@ -2076,3 +2076,261 @@ def test_the_audio_relay_takes_the_services_tcp_socket(home, caplog):
     # a call on 2026-12-23 left no trace of its sound: each relay's opening, start and end are logged
     assert "rl-audio for call call-1: opening" in caplog.text and "rl-audio for call call-1: open" in caplog.text
     assert "rl-audio for call call-1 ended by the" in caplog.text
+
+
+def _write_fake_avahi_publish(directory, record_path, *, ignore_sigterm=False):
+    script = directory / 'avahi-publish-service'
+    body = (
+        f"#!{sys.executable}\n"
+        "import json, os, signal, sys, time\n"
+        f"record = {str(record_path)!r}\n"
+        f"ignore = {ignore_sigterm!r}\n"
+        "def on_term(signum, _frame):\n"
+        "    with open(record, 'a') as f:\n"
+        "        f.write(json.dumps({'event': 'term', 'pid': os.getpid()}) + '\\n')\n"
+        "    if not ignore:\n"
+        "        sys.exit(0)\n"
+        "signal.signal(signal.SIGTERM, on_term)\n"
+        "with open(record, 'a') as f:\n"
+        "    f.write(json.dumps({'event': 'start', 'pid': os.getpid(), 'argv': sys.argv[1:]}) + '\\n')\n"
+        "while True:\n"
+        "    time.sleep(0.05)\n"
+    )
+    script.write_text(body)
+    script.chmod(0o755)
+    return script
+
+
+def test_gateway_mode_advertises_via_avahi_publish_and_cleans_up(monkeypatch, tmp_path):
+    """In gateway mode (RUNGIC_PLATFORM_SOCKET=device-backend), the advertiser publishes
+    _rungic-link._tcp with the expected TXT records through avahi-publish-service and stops it cleanly."""
+    phone_id = hashlib.sha256(b'phone-gateway').hexdigest()
+    record = tmp_path / 'avahi.jsonl'
+    exe = _write_fake_avahi_publish(tmp_path, record)
+    monkeypatch.setenv('RUNGIC_PLATFORM_SOCKET', 'device-backend')
+    monkeypatch.setattr(discovery.shutil, 'which', lambda name: str(exe) if name == 'avahi-publish-service' else None)
+
+    async def scenario():
+        advertiser = discovery.Advertiser(refresh=0.05)
+        advertiser.start('Phone-A', 47390, phone_id, '0.0.0.0')
+        deadline = time.monotonic() + 5
+        while not record.exists() and time.monotonic() < deadline:
+            await asyncio.sleep(0.02)
+        state = advertiser.state
+        await advertiser.stop()
+        return state
+
+    assert asyncio.run(scenario()) == 'registered'
+    events_log = [json.loads(line) for line in record.read_text().splitlines()]
+    assert events_log[0]['event'] == 'start'
+    assert events_log[0]['argv'] == [
+        'Phone-A', '_rungic-link._tcp', '47390',
+        'v=1', f'id={phone_id[:16]}', 'name=Phone-A',
+    ]
+    assert any(entry['event'] == 'term' for entry in events_log)
+    pid = events_log[0]['pid']
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)
+
+
+def test_gateway_mode_kills_stubborn_avahi_publish_on_stop(monkeypatch, tmp_path):
+    """If avahi-publish-service ignores SIGTERM, stop() escalates to SIGKILL so no orphan stays behind."""
+    phone_id = hashlib.sha256(b'phone-stubborn').hexdigest()
+    record = tmp_path / 'avahi-stubborn.jsonl'
+    exe = _write_fake_avahi_publish(tmp_path, record, ignore_sigterm=True)
+    monkeypatch.setenv('RUNGIC_PLATFORM_SOCKET', 'device-backend')
+    monkeypatch.setattr(discovery.shutil, 'which', lambda name: str(exe) if name == 'avahi-publish-service' else None)
+    monkeypatch.setattr(discovery, 'STOP_TIMEOUT_S', 0.15)
+
+    async def scenario():
+        advertiser = discovery.Advertiser(refresh=0.05)
+        advertiser.start('-Phone', 47390, phone_id, '0.0.0.0')
+        deadline = time.monotonic() + 5
+        while not record.exists() and time.monotonic() < deadline:
+            await asyncio.sleep(0.02)
+        await advertiser.stop()
+
+    asyncio.run(scenario())
+    events_log = [json.loads(line) for line in record.read_text().splitlines()]
+    assert events_log[0]['argv'][:4] == ['--', '-Phone', '_rungic-link._tcp', '47390']
+    assert any(entry['event'] == 'term' for entry in events_log)
+    with pytest.raises(ProcessLookupError):
+        os.kill(events_log[0]['pid'], 0)
+
+
+def test_unsupported_nsd_register_falls_back_to_host_avahi(monkeypatch, tmp_path):
+    """When the platform bridge refuses nsd-register as unsupported, the advertiser falls back to Avahi."""
+    phone_id = hashlib.sha256(b'phone-fallback').hexdigest()
+    record = tmp_path / 'avahi-fallback.jsonl'
+    exe = _write_fake_avahi_publish(tmp_path, record)
+    monkeypatch.delenv('RUNGIC_PLATFORM_SOCKET', raising=False)
+    monkeypatch.setattr(discovery.shutil, 'which', lambda name: str(exe) if name == 'avahi-publish-service' else None)
+    requests = []
+
+    def bridge(data):
+        requests.append(data)
+        return {'error': 'Unsupported device operation'}
+
+    async def scenario():
+        advertiser = discovery.Advertiser(request=bridge, refresh=0.05)
+        advertiser.start('Phone-B', 47390, phone_id, '0.0.0.0')
+        deadline = time.monotonic() + 5
+        while not record.exists() and time.monotonic() < deadline:
+            await asyncio.sleep(0.02)
+        state = advertiser.state
+        await advertiser.stop()
+        return state
+
+    assert asyncio.run(scenario()) == 'registered'
+    assert [r['op'] for r in requests] == ['nsd-register']
+    events_log = [json.loads(line) for line in record.read_text().splitlines()]
+    assert events_log[0]['argv'] == [
+        'Phone-B', '_rungic-link._tcp', '47390',
+        'v=1', f'id={phone_id[:16]}', 'name=Phone-B',
+    ]
+
+
+def test_gateway_mode_falls_back_gracefully_when_avahi_is_absent(monkeypatch, caplog):
+    """Without avahi-publish-service or Avahi D-Bus, gateway mode logs once and keeps running."""
+    phone_id = hashlib.sha256(b'phone-absent').hexdigest()
+    monkeypatch.setenv('RUNGIC_PLATFORM_SOCKET', 'device-backend')
+    monkeypatch.setattr(discovery.shutil, 'which', lambda _name: None)
+    monkeypatch.setattr(discovery, '_create_avahi_dbus_publisher', lambda: None)
+
+    async def scenario():
+        advertiser = discovery.Advertiser(refresh=0.02)
+        advertiser.start('Phone-C', 47390, phone_id, '0.0.0.0')
+        await asyncio.sleep(0.08)
+        state = advertiser.state
+        await advertiser.stop()
+        return state
+
+    with caplog.at_level('INFO', logger='rungic-link'):
+        assert asyncio.run(scenario()) == 'absent'
+    assert sum('discovery (_rungic-link._tcp): absent' in r.getMessage() for r in caplog.records) == 1
+
+
+def test_gateway_mode_uses_avahi_dbus_when_cli_is_absent(monkeypatch):
+    """When avahi-publish-service is absent, gateway mode publishes via Avahi D-Bus and frees on stop."""
+    phone_id = hashlib.sha256(b'phone-dbus').hexdigest()
+    monkeypatch.setenv('RUNGIC_PLATFORM_SOCKET', 'device-backend')
+    monkeypatch.setattr(discovery.shutil, 'which', lambda _name: None)
+    actions = []
+
+    class FakeDbusPublisher:
+        def __init__(self):
+            self.active = False
+
+        def start(self, data):
+            actions.append(('start', data['name'], data['type'], data['port'], dict(data['txt'])))
+            self.active = True
+            return 'registered', f"{data['name']!r} port {data['port']} (avahi-dbus)"
+
+        def alive(self):
+            return self.active
+
+        def stop(self):
+            actions.append(('stop',))
+            self.active = False
+            return None
+
+    monkeypatch.setattr(discovery, '_create_avahi_dbus_publisher', FakeDbusPublisher)
+
+    async def scenario():
+        advertiser = discovery.Advertiser(refresh=0.05)
+        advertiser.start('Phone-D', 47390, phone_id, '0.0.0.0')
+        await asyncio.sleep(0.08)
+        state = advertiser.state
+        await advertiser.stop()
+        return state
+
+    assert asyncio.run(scenario()) == 'registered'
+    assert actions == [
+        ('start', 'Phone-D', '_rungic-link._tcp', 47390, {'v': '1', 'id': phone_id[:16], 'name': 'Phone-D'}),
+        ('stop',),
+    ]
+
+
+def test_avahi_dbus_publisher_registers_handles_collision_and_frees():
+    """AvahiDbusPublisher publishes the exact _rungic-link._tcp TXT records via Avahi D-Bus,
+    retries with an alternative name on collision, and frees the EntryGroup + bus on stop."""
+    phone_id = hashlib.sha256(b'phone-dbus-real').hexdigest()
+    calls = []
+
+    class FakeGroup:
+        def __init__(self):
+            self.states = [discovery.AVAHI_GROUP_COLLISION, discovery.AVAHI_GROUP_ESTABLISHED]
+            self.state = discovery.AVAHI_GROUP_ESTABLISHED
+
+        def AddService(self, iface, proto, flags, name, stype, domain, host, port, txt):
+            calls.append(('AddService', iface, proto, flags, name, stype, domain, host, port, [bytes(t) for t in txt]))
+
+        def Commit(self):
+            calls.append(('Commit',))
+            if self.states:
+                self.state = self.states.pop(0)
+
+        def GetState(self):
+            return self.state
+
+        def Reset(self):
+            calls.append(('Reset',))
+
+        def Free(self):
+            calls.append(('Free',))
+
+    class FakeServer:
+        def EntryGroupNew(self):
+            calls.append(('EntryGroupNew',))
+            return '/Client0/EntryGroup1'
+
+        def GetAlternativeServiceName(self, name):
+            return f'{name} #2'
+
+    class FakeBus:
+        def __init__(self, private=False):
+            calls.append(('SystemBus', private))
+            self.server = FakeServer()
+            self.group = FakeGroup()
+
+        def get_object(self, bus_name, path):
+            assert bus_name == 'org.freedesktop.Avahi'
+            return self.server if path == '/' else self.group
+
+        def close(self):
+            calls.append(('close',))
+
+    class FakeDbus:
+        SystemBus = FakeBus
+        Int32 = int
+        UInt16 = int
+        UInt32 = int
+
+        @staticmethod
+        def Interface(obj, _iface):
+            return obj
+
+        @staticmethod
+        def Array(items, signature=None):
+            return list(items)
+
+    pub = discovery.AvahiDbusPublisher(FakeDbus)
+    data = discovery.registration('Phone-E', 47390, phone_id)
+    state, detail = pub.start(data)
+    assert state == 'registered' and 'Phone-E #2' in detail
+    assert pub.alive() is True
+    assert pub.stop() is None
+    assert pub.alive() is False
+    expected_txt = [b'v=1', f'id={phone_id[:16]}'.encode(), b'name=Phone-E']
+    assert calls == [
+        ('SystemBus', True),
+        ('EntryGroupNew',),
+        ('AddService', -1, -1, 0, 'Phone-E', '_rungic-link._tcp', '', '', 47390, expected_txt),
+        ('Commit',),
+        ('Reset',),
+        ('AddService', -1, -1, 0, 'Phone-E #2', '_rungic-link._tcp', '', '', 47390, expected_txt),
+        ('Commit',),
+        ('Reset',),
+        ('Free',),
+        ('close',),
+    ]
