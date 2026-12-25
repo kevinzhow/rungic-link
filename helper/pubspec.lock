@@ -247,11 +247,9 @@ packages:
   rungic_ui:
     dependency: "direct main"
     description:
-      path: "packages/rungic_ui"
-      ref: "9d13f38bcebfb412c771182b8504c245a9cbb1b2"
-      resolved-ref: "9d13f38bcebfb412c771182b8504c245a9cbb1b2"
-      url: "https://github.com/kevinzhow/rungic-link.git"
-    source: git
+      path: "../packages/rungic_ui"
+      relative: true
+    source: path
     version: "0.0.0"
   sky_engine:
     dependency: transitive

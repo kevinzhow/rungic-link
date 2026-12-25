@@ -10,13 +10,9 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  # Rungic's design system, shared with Rungic Link: packages/rungic_ui in kevinzhow/rungic-link
-  # (it was apps/rungic_ui here), pinned to a commit.
+  # Rungic's design system, shared with the Rungic Link app: packages/rungic_ui in this repository.
   rungic_ui:
-    git:
-      url: https://github.com/kevinzhow/rungic-link.git
-      path: packages/rungic_ui
-      ref: 9d13f38bcebfb412c771182b8504c245a9cbb1b2
+    path: ../packages/rungic_ui
 
 dev_dependencies:
   flutter_test:
