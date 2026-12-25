@@ -188,7 +188,7 @@ RemoteSurface 的可选 UDP 视频在这条路上不可用，v1 只走 TCP。
 
 - 只有设了环境变量 `RUNGIC_PHONE_LINK`（登记的手机所在的目录，里面是 `phone.json`，0600）时网关才进网关模式：`gateway.from_settings` 这时才载入 `phone_link.py`，并多提供三个 ALPN：`rl-phone-pair/1`、`rl-phone/1`、`rl-phone-data/1`。
 - 同时要设 `RUNGIC_SERVICES_LINK`（网关运行目录里的 unix socket，手机上的本机服务经它走）和 `RUNGIC_SERVICES_TOKEN_FILE`（手机交来的服务令牌，0600，不进日志）。缺一个时网关不启动。
-- 设这些变量的是 Rungic 的主机工具 `rungic-gateway`（`rungic-gateway serve`）。手机上的网关（`gateway/systemd/rungic-link.service`）不设它们：不载入这个模块，不提供这三个 ALPN，和以前一样。
+- 设这些变量的是主机工具 `gateway/bin/rungic-gateway`（从 Rungic 拷来；`rungic-gateway serve`）。手机上的网关（`gateway/systemd/rungic-link.service`）不设它们：不载入这个模块，不提供这三个 ALPN，和以前一样。
 - 网关和手机助手之间的链路（三个 rl-phone ALPN：登记、控制连接、数据连接）由 Rungic 的网关模式设计文档（[Rungic docs/129](https://github.com/kevinzhow/Rungic/blob/main/docs/129-gateway-mode.md)）规定，本篇不重复。
 
 ### `phoneLink` 与 `phone.link`
@@ -221,7 +221,7 @@ RemoteSurface 的可选 UDP 视频在这条路上不可用，v1 只走 TCP。
 - 网关模式下，Android 画面（docs/124）只在手机用数据线插在网关的电脑上时才有。
 - 没插时 `desktop.session {"screen":"android"}` 和 `rl-rdp/1 {"screen":"android"}` 回 `unavailable`，`message` 说要把手机用数据线插到网关的电脑上（写出它的主机名）。
 - 画面尺寸是手机屏幕的实际尺寸按 scrcpy 的规则缩到 `profile` 的长边（`lan` 1920、`mesh` 1600），`scalePercent` 为 100（`backends.scrcpy_size`）。还读不到屏幕尺寸时用默认尺寸（`backends.PROFILES`）。
-- 插线的状态由 Rungic 的 `rungic-gateway` 写进 `RUNGIC_SCREEN_CABLE` 指的 `cable.json`。Android 画面的 Host 是网关的电脑自己的：`RUNGIC_ANDROID_HOST_CONFIG`、`RUNGIC_ANDROID_HOST_PORT`、`RUNGIC_ANDROID_HOST_UNIT`，`systemctl --user` 用 `RUNGIC_USER_RUNTIME_DIR`。这些变量也由 `rungic-gateway serve` 设；没设时和手机上的网关一样。
+- 插线的状态由 `rungic-gateway` 写进 `RUNGIC_SCREEN_CABLE` 指的 `cable.json`。Android 画面的 Host 是网关的电脑自己的：`RUNGIC_ANDROID_HOST_CONFIG`、`RUNGIC_ANDROID_HOST_PORT`、`RUNGIC_ANDROID_HOST_UNIT`，`systemctl --user` 用 `RUNGIC_USER_RUNTIME_DIR`。这些变量也由 `rungic-gateway serve` 设；没设时和手机上的网关一样。
 
 ### 电脑端
 
@@ -237,7 +237,7 @@ RemoteSurface 的可选 UDP 视频在这条路上不可用，v1 只走 TCP。
 - 网关：`gateway/rungic_link/phone_link.py`（rl-phone ALPN、服务链路、手机上的配对确认）；`gateway.py`（`RUNGIC_PHONE_LINK`、`phoneLink`、能力与屏）；`backends.py`（数据线与画面尺寸）；`pairing.py`（由谁确认配对）。
 - `gateway/tests/test_phone_link.py`：在 127.0.0.1 的真实 TLS 1.3 上，用 Python 写的助手替身登记、交令牌、保持控制连接、转发服务；配对、暂停、顶替、电脑离开；证书只在自己的 ALPN 上算数；移除手机；不设变量时没有这一切。经 Rungic 自己的客户端（网关自带的副本，`gateway/platform/`）走服务链路的端到端那一条也在这里。
 - `gateway/tests/test_rungic_link.py`：能力与屏、数据线与画面尺寸、电脑离开时立即结束配对。`app/test/gateway_mode_test.dart`：状态行与断开提示、不带 `phoneLink` 的网关照旧、`phoneLink` 的宽松读法。
-- `rungic-gateway` 自己的测试在 Rungic。
+- `rungic-gateway` 自己的测试在 `gateway/tests/test_rungic_gateway.py`（从 Rungic 拷来）。
 - 本篇不记网关模式的实机验收：没写明验过的，不能据本篇宣称可用。
 
 ## 实现（第一片）
