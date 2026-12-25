@@ -40,8 +40,14 @@ class Phone {
       running.connections++;
       peer.send({'event': 'hello', 'v': 1, 'name': 'G100', 'port': reportedPort ?? running.port,
                  'grants': ['sms', 'calls', 'desktop'], 'device': {'battery': 76, 'network': 'wifi'}});
-      await peer.forEach((frame) {
+      await peer.forEach((frame) async {
         running.received.add(frame);
+        if (frame['op'] == 'ping') {
+          final delay = running.pingDelays.isNotEmpty ? running.pingDelays.removeAt(0) : Duration.zero;
+          if (delay > Duration.zero) await Future<void>.delayed(delay);
+          if (!peer.closed.isCompleted) peer.send({'op': 'pong'});
+          return;
+        }
         switch (frame['op']) {
           case 'device.status':
             peer.send({'id': frame['id'], 'ok': true, 'battery': 75});
@@ -78,6 +84,7 @@ class Phone {
 
   final FakeGateway server;
   final received = <Map<String, Object?>>[];
+  final pingDelays = <Duration>[];
   int connections = 0;
   List<Map<String, Object?>> calls = [
     {'id': 'c1', 'number': '10086', 'direction': 'out', 'state': 'active', 'since': 1700000000000},
@@ -160,6 +167,37 @@ void main() {
     await until(() => phoneLink.status != LinkStatus.online);
     await until(() => phoneLink.status == LinkStatus.online);
     expect(running.connections, 2);
+  });
+
+  test('measureRtt short-circuits on a fast ping and takes the minimum across jitter spikes', () async {
+    final running = await Phone.start();
+    final (phoneLink, _) = await link([record(addresses: [const PhoneAddress('127.0.0.1', LinkRoute.manual)], port: running.port)]);
+    expect(await phoneLink.measureRtt(), isNull);
+    await phoneLink.start();
+    await until(() => phoneLink.status == LinkStatus.online);
+
+    // Fast path: 1 probe is enough when RTT <= fastThreshold.
+    running.received.clear();
+    final fast = await phoneLink.measureRtt(fastThreshold: const Duration(milliseconds: 200));
+    expect(fast, isNotNull);
+    expect(running.received.where((f) => f['op'] == 'ping'), hasLength(1));
+
+    // Jittery first probe (> fastThreshold): retries and picks the minimum RTT.
+    running.received.clear();
+    running.pingDelays.addAll(const [Duration(milliseconds: 160), Duration.zero]);
+    final minRtt = await phoneLink.measureRtt(
+      samples: 3,
+      fastThreshold: const Duration(milliseconds: 80),
+      timeout: const Duration(seconds: 2),
+    );
+    expect(minRtt, isNotNull);
+    expect(minRtt!, lessThan(const Duration(milliseconds: 80)));
+    expect(running.received.where((f) => f['op'] == 'ping'), hasLength(2));
+
+    // When an online peer times out on ping, measureRtt returns timeout (not null) so callers treat it as slow.
+    running.pingDelays.add(const Duration(milliseconds: 250));
+    final timedOutRtt = await phoneLink.measureRtt(timeout: const Duration(milliseconds: 40));
+    expect(timedOutRtt, const Duration(milliseconds: 40));
   });
 
   // covers: desktop.rungic-link-mac/E3

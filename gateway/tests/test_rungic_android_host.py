@@ -715,3 +715,148 @@ def test_rdpei_disconnect_cancels_held_contacts_and_handles_dead_socket():
     h3.touches = {0: (10, 20)}
     h3.stop()
     assert h3.touches == {}
+
+
+def test_adaptive_frame_pacer_bounds_congestion_and_recovers():
+    pacer = host.AdaptiveFramePacer(window_s=10, alpha=0.5)
+    assert pacer.inflight_budget() == host.INFLIGHT_BUDGET_BASE
+
+    # Low-RTT uncongested LAN (7 ms): full base budget, no shedding at normal in-flight depth.
+    pacer.observe_acks([7.0, 7.5, 7.2], now=1.0)
+    assert pacer.inflight_budget() == 6
+    assert not pacer.should_shed(queued_frames=0, unacknowledged_frames=2, now=2.0, last_reset_at=0.0)
+
+    # Queueing delay grows (10 ms base -> 115 ms EWMA): budget tightens down to INFLIGHT_BUDGET_MIN.
+    pacer.observe_acks([120.0, 125.0, 130.0, 130.0], now=2.0)
+    assert pacer.inflight_budget() == host.INFLIGHT_BUDGET_MIN
+    assert pacer.should_shed(queued_frames=0, unacknowledged_frames=3, now=2.5, last_reset_at=1.0)
+    # Within MIN_RESET_INTERVAL_S, adaptive shed waits instead of stalling for a keyframe it cannot request yet.
+    assert not pacer.should_shed(queued_frames=0, unacknowledged_frames=3, now=2.5, last_reset_at=2.2)
+    # Hard queue cap still sheds immediately, while soft in-flight cap respects MIN_RESET_INTERVAL_S.
+    assert pacer.should_shed(queued_frames=host.MAX_QUEUED_FRAMES, unacknowledged_frames=0, now=2.5, last_reset_at=2.2)
+    # Recovery IDR keyframes pass through soft in-flight shedding when server queue has room.
+    assert not pacer.should_shed(queued_frames=0, unacknowledged_frames=8, now=2.5, last_reset_at=1.0, is_key=True)
+    assert pacer.should_shed(queued_frames=host.MAX_QUEUED_FRAMES, unacknowledged_frames=8, now=2.5, last_reset_at=1.0, is_key=True)
+
+    # Congestion clears: EWMA converges back toward base RTT and budget opens back up.
+    for i in range(8):
+        pacer.observe_acks([7.0], now=3.0 + i * 0.1)
+    assert pacer.inflight_budget() == 6
+
+    # Clean high-BDP WAN path (100 ms base RTT at 90 fps) scales budget with live frame cadence.
+    wan = host.AdaptiveFramePacer(window_s=10, alpha=0.5)
+    for i in range(10):
+        wan.observe_frame(1.0 + i * (1.0 / 90.0))
+    wan.observe_acks([100.0, 102.0, 99.0], now=1.2)
+    assert wan.inflight_budget() >= 13
+    assert not wan.should_shed(queued_frames=0, unacknowledged_frames=10, now=5.0, last_reset_at=0.0)
+
+    acks, shed = pacer.take_report()
+    assert len(acks) == 15 and shed == 0
+
+
+def test_stats_line_reports_true_sent_frames_above_sample_ring_cap_and_shed_count():
+    snap = host.ServerStats()
+    snap.connected, snap.queued_frames, snap.unacknowledged_frames = 1, 0, 1
+    s, b = wired_session()
+    try:
+        # FrameSample ring buffer caps at 512, while sent_frames delta reflects true 900 frames (90.0/s).
+        line = host.stats_line(10, [7.2], [0.5] * 512, [0.4] * 512, snap, 0, {}, s, sent_frames=900, shed_frames=4)
+        assert line.startswith('stats: 900 frames (90.0/s) ack p50 7.2 p95 7.2 ms;')
+        assert 'queued 0 unacked 1 shed 4;' in line
+    finally:
+        b.close()
+        s.close()
+
+
+def test_wait_for_event_wakes_immediately_from_event_fd():
+    r_fd, w_fd = os.pipe()
+    os.set_blocking(r_fd, False)
+    try:
+        h = android_host(None)
+        h.event_fd = r_fd
+        t0 = time.monotonic()
+        def signal():
+            time.sleep(0.005)
+            os.write(w_fd, struct.pack('<Q', 1))
+        th = threading.Thread(target=signal, daemon=True)
+        th.start()
+        h.wait_for_event()
+        elapsed = time.monotonic() - t0
+        th.join(1.0)
+        assert elapsed < 0.04, f'wait_for_event took {elapsed:.3f}s instead of waking immediately'
+        # Invalid fd falls back to sleep without raising.
+        h.event_fd = 999999
+        h.wait_for_event()
+        assert h.event_fd == -1
+    finally:
+        os.close(r_fd)
+        os.close(w_fd)
+
+
+def test_pump_sheds_congested_backlog_and_recovers_on_keyframe():
+    video, phone = socket.socketpair()
+    s = object.__new__(host.Scrcpy)
+    s.video, s.control, s.lock, s.meta, s._size = video, None, threading.Lock(), 0, (872, 1920)
+    resets = []
+    s.reset_video = lambda: resets.append(time.monotonic())
+
+    class CongestedRsh:
+        def __init__(self):
+            self.frames = []
+            self.disconnected = []
+            self.unacked = 0
+            self.acks = [9.0, 120.0, 130.0, 130.0]
+            self.reset_drained = False
+
+        def rsh_server_take_ack_samples(self, server, buf, cap):
+            if not self.reset_drained:
+                # Simulate initial stale ACK drain during reset_pacer(); fresh ACKs arrive once pumping starts.
+                self.reset_drained = True
+                return 0
+            n = min(len(self.acks), cap)
+            for i in range(n):
+                buf[i].ms = self.acks[i]
+            self.acks = self.acks[n:]
+            return n
+
+        def rsh_server_snapshot(self, server, snap_ref):
+            snap = snap_ref._obj
+            snap.queued_frames = 0
+            snap.unacknowledged_frames = self.unacked
+
+        def rsh_server_submit(self, server, generation, data, size, width, height, key):
+            self.frames.append((key, size))
+            self.unacked = 4 if len(self.frames) == 1 else 1
+            return 1
+
+        def rsh_server_disconnect(self, server, generation):
+            self.disconnected.append(generation)
+
+    h = android_host(s)
+    h.pacer = host.AdaptiveFramePacer(window_s=10, alpha=0.5)
+    h._ack_lock = threading.Lock()
+    h._ack_buf = (host.AckSample * 64)()
+    h.rsh, h.server, h.generation = CongestedRsh(), None, 9
+
+    key_frame = b'\0\0\0\1\x65' + b'K' * 100
+    delta_frame = b'\0\0\0\1\x41' + b'P' * 40
+    # 1: config, 2: IDR (submitted, sets unacked=4), 3: P-frame (shed via adaptive pacer -> reset_video),
+    # 4: P-frame (skipped while awaiting keyframe), 5: fresh IDR (recovers!)
+    stream = [
+        (1 << 62, X70_CONFIG),
+        ((1 << 61) | 1000, key_frame),
+        (12000, delta_frame),
+        (24000, delta_frame),
+        ((1 << 61) | 36000, key_frame),
+    ]
+    for flags, payload in stream:
+        phone.sendall(struct.pack('>QI', flags, len(payload)) + payload)
+    phone.close()
+
+    h.pump(s, 9)
+    video.close()
+    assert len(resets) == 1
+    assert [k for k, _ in h.rsh.frames] == [1, 1]
+    acks, shed = h.pacer.take_report()
+    assert len(acks) == 4 and shed == 2

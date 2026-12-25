@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:remote_surface_kit/remote_surface_kit.dart';
 import 'package:rungic_link_desktop/src/platform/capabilities.dart';
 import 'package:rungic_link_desktop/src/protocol/connection.dart';
+import 'package:rungic_link_desktop/src/protocol/phone_link.dart';
 import 'package:rungic_link_desktop/src/ui/app.dart';
 import 'package:rungic_link_desktop/src/ui/desktop_page.dart';
 
@@ -267,15 +268,47 @@ void main() {
         expect(screenProfileForEndpoint(Endpoint(host, 47390)), 'mesh', reason: host);
       }
     });
+
+    test('adapts to measured RTT across both manual and mesh routes', () {
+      const meshRoute = Endpoint('peer.example.net', 47390, route: LinkRoute.mesh);
+      const manualWan = Endpoint('peer.example.net', 47390);
+      final manualPrivate = Endpoint(_ipv4(10, 0, 0, 5), 47390);
+
+      expect(screenProfileForEndpoint(meshRoute, rtt: const Duration(milliseconds: 8)), 'lan');
+      expect(screenProfileForEndpoint(meshRoute, rtt: lanProfileMaxRtt), 'lan');
+      expect(screenProfileForEndpoint(meshRoute, rtt: lanProfileMaxRtt + const Duration(milliseconds: 1)), 'mesh');
+      expect(screenProfileForEndpoint(manualWan, rtt: const Duration(milliseconds: 5)), 'lan');
+      expect(screenProfileForEndpoint(manualWan, rtt: const Duration(milliseconds: 120)), 'mesh');
+      // High RTT on a private-range overlay address downgrades to mesh instead of blindly trusting prefix.
+      expect(screenProfileForEndpoint(manualPrivate, rtt: const Duration(milliseconds: 150)), 'mesh');
+      expect(screenProfileForEndpoint(manualPrivate, rtt: const Duration(milliseconds: 12)), 'lan');
+    });
+
+    test('uses seenOnLan when RTT is unavailable', () {
+      const meshRoute = Endpoint('peer.example.net', 47390, route: LinkRoute.mesh);
+      const manualWan = Endpoint('peer.example.net', 47390);
+      expect(screenProfileForEndpoint(meshRoute, seenOnLan: true), 'lan');
+      expect(screenProfileForEndpoint(manualWan, seenOnLan: true), 'lan');
+      // Explicit slow RTT still takes precedence over mDNS presence.
+      expect(screenProfileForEndpoint(meshRoute, seenOnLan: true, rtt: const Duration(milliseconds: 120)), 'mesh');
+    });
   });
 
   group('DesktopPage._open profile selection', () {
-    Future<Map<String, Object?>> openWithEndpoint(WidgetTester tester, Endpoint endpoint) async {
+    Future<Map<String, Object?>> openWithEndpoint(
+      WidgetTester tester,
+      Endpoint endpoint, {
+      Duration? rtt,
+      List<PhoneAdvert> seenOnLan = const [],
+    }) async {
       final services = fakeServices(
         fixtures: {'desktop.session': _sessionFixture},
         capabilities: LinkCapabilities.android,
       );
-      (services.link as FakeLink).endpointNow = endpoint;
+      (services.link as FakeLink)
+        ..endpointNow = endpoint
+        ..rttNow = rtt
+        ..seenOnLanNow = seenOnLan;
       final controller = _FakeRdpController();
 
       tester.view.physicalSize = const Size(400, 800);
@@ -318,6 +351,52 @@ void main() {
 
     testWidgets('requests mesh profile for LinkRoute.mesh endpoint', (tester) async {
       final req = await openWithEndpoint(tester, Endpoint(_ipv4(192, 168, 1, 42), 47390, route: LinkRoute.mesh));
+      expect(req, {'screen': 'android', 'profile': 'mesh'});
+    });
+
+    testWidgets('requests lan profile for LinkRoute.mesh when measured RTT is low', (tester) async {
+      final req = await openWithEndpoint(
+        tester,
+        const Endpoint('peer.example.net', 47390, route: LinkRoute.mesh),
+        rtt: const Duration(milliseconds: 8),
+      );
+      expect(req, {'screen': 'android', 'profile': 'lan'});
+    });
+
+    testWidgets('requests lan profile for manual overlay hostname when measured RTT is low', (tester) async {
+      final req = await openWithEndpoint(
+        tester,
+        const Endpoint('peer.example.net', 47390),
+        rtt: const Duration(milliseconds: 12),
+      );
+      expect(req, {'screen': 'android', 'profile': 'lan'});
+    });
+
+    testWidgets('requests mesh profile for manual private IP when measured RTT is high', (tester) async {
+      final req = await openWithEndpoint(
+        tester,
+        Endpoint(_ipv4(10, 0, 0, 5), 47390),
+        rtt: const Duration(milliseconds: 120),
+      );
+      expect(req, {'screen': 'android', 'profile': 'mesh'});
+    });
+
+    testWidgets('requests lan profile for LinkRoute.mesh when seenOnLan and RTT unavailable', (tester) async {
+      final req = await openWithEndpoint(
+        tester,
+        const Endpoint('peer.example.net', 47390, route: LinkRoute.mesh),
+        seenOnLan: const [PhoneAdvert(name: 'Phone', idPrefix: '7c41f09a2be8d355', hosts: ['192.0.2.42'], port: 47390)],
+      );
+      expect(req, {'screen': 'android', 'profile': 'lan'});
+    });
+
+    testWidgets('requests mesh profile when probe times out even with seenOnLan or private IP', (tester) async {
+      final req = await openWithEndpoint(
+        tester,
+        Endpoint(_ipv4(10, 0, 0, 5), 47390),
+        rtt: const Duration(milliseconds: 400),
+        seenOnLan: const [PhoneAdvert(name: 'Phone', idPrefix: '7c41f09a2be8d355', hosts: ['192.0.2.42'], port: 47390)],
+      );
       expect(req, {'screen': 'android', 'profile': 'mesh'});
     });
   });
