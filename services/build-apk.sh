@@ -8,9 +8,9 @@ task_root=$(cd "$(dirname "$0")" && pwd)
 # SDK locations differ per machine; override with RUNGIC_ANDROID_BUILD_TOOLS / RUNGIC_ANDROID_JAR.
 task_sdk=${ANDROID_HOME:-$HOME/android-sdk}
 task_bt=${RUNGIC_ANDROID_BUILD_TOOLS:-}
-[ -n "$task_bt" ] || for task_bt in "$HOME/moto-android-sdk/android-16" $(ls -d "$task_sdk"/build-tools/* 2>/dev/null | sort -V -r); do [ -x "$task_bt/aapt2" ] && break; done
+[ -n "$task_bt" ] || for task_bt in $(ls -d "$task_sdk"/build-tools/* 2>/dev/null | sort -V -r); do [ -x "$task_bt/aapt2" ] && break; done
 task_jar=${RUNGIC_ANDROID_JAR:-}
-[ -n "$task_jar" ] || for task_jar in "$HOME/moto-android-sdk/android-36/android.jar" "$task_sdk/platforms/android-36/android.jar"; do [ -f "$task_jar" ] && break; done
+[ -n "$task_jar" ] || for task_jar in "$task_sdk/platforms/android-36/android.jar"; do [ -f "$task_jar" ] && break; done
 task_out=${RUNGIC_SERVICES_OUT:-$task_root/.build}
 mkdir -p "$task_out"
 task_out=$(cd "$task_out" && pwd)
