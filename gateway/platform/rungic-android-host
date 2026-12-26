@@ -29,9 +29,11 @@ executable to load, and RUNGIC_SCREEN_CABLE the cable follower's cable.json: scr
 handshake (RUNGIC_SERVICES_TOKEN_FILE), and not at all while the phone is not plugged in here.
 """
 import argparse
+import collections
 import ctypes as C
 import json
 import logging
+import math
 import os
 import select
 import socket
@@ -56,6 +58,17 @@ TEXT_SETTLE_S = 0.03                   # Unicode events this close together are 
 # server caps at 32 frames (~355-533 ms), which lets Wi-Fi bursts build standing latency.
 MAX_QUEUED_FRAMES = 4
 MIN_RESET_INTERVAL_S = 1.0
+# Adaptive in-flight frame pacing driven by live RDPGFX frame acknowledgements.
+ACK_POLL_INTERVAL_S = 0.25
+MIN_ACK_WINDOW_S = 10
+ACK_EWMA_ALPHA = 0.25
+FRAME_INTERVAL_ALPHA = 0.2
+FRAME_INTERVAL_DEFAULT_MS = 1000.0 / 90.0
+INFLIGHT_BUDGET_MIN = 3
+INFLIGHT_BUDGET_BASE = 6
+INFLIGHT_BUDGET_CAP = 28
+CONGESTION_DELAY_MS = 35.0
+EVENT_WAIT_TIMEOUT_S = 0.05
 
 # RDP input flags (MS-RDPBCGR 2.2.8.1.1.3.1.1)
 PTR_MOVE, PTR_DOWN, PTR_BUTTON1, PTR_BUTTON2, PTR_BUTTON3 = 0x0800, 0x8000, 0x1000, 0x2000, 0x4000
@@ -159,6 +172,9 @@ def load_server():
         enable_touch.restype, enable_touch.argtypes = C.c_int, [p, C.c_uint16]
     else:
         log.info('rsh_server_enable_touch not present in host library; RDPEI multi-touch disabled')
+    event_fd = getattr(library, 'rsh_server_event_fd', None)
+    if event_fd is not None:
+        event_fd.restype, event_fd.argtypes = C.c_int, [p]
     return library
 
 
@@ -477,21 +493,113 @@ class InputCounts:
         return counts
 
 
-def stats_line(every, acks, queue_ms, send_ms, snap, rdp_input, inputs, session):
+class AdaptiveFramePacer:
+    """Tracks live RDPGFX frame ACK latency and bounds unacknowledged frames in flight.
+
+    Clean low-latency or high-BDP paths keep full frame rate; when queueing delay grows above the
+    rolling base RTT, the in-flight budget tightens so standing latency is shed via a fresh keyframe
+    instead of building bufferbloat inside the transport.
+    """
+
+    def __init__(self, *, window_s=MIN_ACK_WINDOW_S, alpha=ACK_EWMA_ALPHA):
+        self._lock = threading.Lock()
+        self._window_s = window_s
+        self._alpha = alpha
+        self._recent: collections.deque[tuple[float, float]] = collections.deque()
+        self._report_acks: list[float] = []
+        self._shed = 0
+        self._last_frame_at: float | None = None
+        self.frame_interval_ms: float = FRAME_INTERVAL_DEFAULT_MS
+        self.ack_ewma_ms: float | None = None
+        self.min_ack_ms: float | None = None
+
+    def reset(self):
+        with self._lock:
+            self._recent.clear()
+            self._last_frame_at = None
+            self.frame_interval_ms = FRAME_INTERVAL_DEFAULT_MS
+            self.ack_ewma_ms = None
+            self.min_ack_ms = None
+
+    def observe_frame(self, now: float):
+        with self._lock:
+            if self._last_frame_at is not None:
+                dt_ms = (now - self._last_frame_at) * 1000.0
+                if 4.0 <= dt_ms <= 250.0:
+                    self.frame_interval_ms = (FRAME_INTERVAL_ALPHA * dt_ms
+                                              + (1.0 - FRAME_INTERVAL_ALPHA) * self.frame_interval_ms)
+            self._last_frame_at = now
+
+    def observe_acks(self, samples: list[float], now: float):
+        if not samples:
+            return
+        cutoff = now - self._window_s
+        with self._lock:
+            for ms in samples:
+                if ms < 0:
+                    continue
+                self._report_acks.append(ms)
+                self._recent.append((now, ms))
+                if self.ack_ewma_ms is None:
+                    self.ack_ewma_ms = ms
+                else:
+                    self.ack_ewma_ms = self._alpha * ms + (1.0 - self._alpha) * self.ack_ewma_ms
+            while self._recent and self._recent[0][0] < cutoff:
+                self._recent.popleft()
+            self.min_ack_ms = min((ms for _, ms in self._recent), default=None)
+
+    def inflight_budget(self) -> int:
+        with self._lock:
+            ewma = self.ack_ewma_ms
+            base_rtt = self.min_ack_ms
+            interval = self.frame_interval_ms
+        if ewma is None or base_rtt is None:
+            return INFLIGHT_BUDGET_BASE
+        bdp_frames = int(math.ceil(base_rtt / max(4.0, interval))) + 4
+        base = max(INFLIGHT_BUDGET_BASE, min(INFLIGHT_BUDGET_CAP, bdp_frames))
+        queue_delay = max(0.0, ewma - base_rtt)
+        if queue_delay <= CONGESTION_DELAY_MS:
+            return base
+        reduction = int((queue_delay - CONGESTION_DELAY_MS) / 20.0) + 1
+        return max(INFLIGHT_BUDGET_MIN, base - reduction)
+
+    def should_shed(self, queued_frames: int, unacknowledged_frames: int, now: float,
+                    last_reset_at: float, *, is_key: bool = False) -> bool:
+        if queued_frames >= MAX_QUEUED_FRAMES:
+            return True
+        if is_key:
+            return False
+        if unacknowledged_frames >= self.inflight_budget() and (now - last_reset_at) >= MIN_RESET_INTERVAL_S:
+            return True
+        return False
+
+    def record_shed(self):
+        with self._lock:
+            self._shed += 1
+
+    def take_report(self) -> tuple[list[float], int]:
+        with self._lock:
+            acks, self._report_acks = self._report_acks, []
+            shed, self._shed = self._shed, 0
+        return acks, shed
+
+
+def stats_line(every, acks, queue_ms, send_ms, snap, rdp_input, inputs, session, *, sent_frames=None, shed_frames=0):
     """The 10 s stats line (AndroidHost.report), or None when there is nothing to say: no viewer and
     nothing moved. A viewer whose picture or input stopped still gets its line, with zeros: a stall
     shows which hop went quiet. sent/failed are the session's totals of control messages to scrcpy."""
     def pct(values, p):
         values = sorted(values)
         return values[min(len(values) - 1, int(p / 100 * len(values)))] if values else 0
-    n = len(queue_ms)
-    if not (acks or n or rdp_input or inputs or (session is not None and snap.connected)):
+    n = len(queue_ms) if sent_frames is None else sent_frames
+    if not (acks or n or queue_ms or rdp_input or inputs or (session is not None and snap.connected)):
         return None
     handed = ' '.join(f'{name} {inputs[name]}' for name in sorted(inputs)) or 'none'
     scrcpy = f'sent {session.sent} failed {session.failed}' if session is not None else 'no session'
+    shed_part = f' shed {shed_frames}' if shed_frames else ''
     return (f'stats: {n} frames ({n / every:.1f}/s) ack p50 {pct(acks, 50):.1f} p95 {pct(acks, 95):.1f} ms; '
             f'queue p50 {pct(queue_ms, 50):.1f} p95 {pct(queue_ms, 95):.1f} ms; send p50 {pct(send_ms, 50):.1f} ms; '
-            f'queued {snap.queued_frames} unacked {snap.unacknowledged_frames}; '
+            f'queued {snap.queued_frames} unacked {snap.unacknowledged_frames}{shed_part}; '
             f'input rdp {rdp_input}, host {handed}, scrcpy {scrcpy}')
 
 
@@ -735,15 +843,45 @@ class AndroidHost:
             log.warning('rsh_server_enable_touch failed: %s', self.error())
         if not self.rsh.rsh_server_start(self.server):
             raise SystemExit('the RDP server did not start: ' + self.error())
+        event_fd_fn = getattr(self.rsh, 'rsh_server_event_fd', None)
+        self.event_fd = int(event_fd_fn(self.server)) if event_fd_fn is not None else -1
         self.session, self.generation, self.buttons = None, 0, 0
         self.held = {}                                       # keycode -> repeat count while held
         self.touches: dict[int, tuple[int, int]] = {}
         self.inputs = InputCounts()
+        self.pacer = AdaptiveFramePacer()
+        self._ack_lock = threading.Lock()
+        self._ack_buf = (AckSample * 4096)()
         self.typing = Typing(self.type_text)
         self.watchers, self.watch_lock = set(), threading.Lock()
         log.info('Android screen on 127.0.0.1:%d', port)
         threading.Thread(target=self.report, daemon=True).start()
         self.control = ControlServer(self)
+
+    def drain_acks(self, now=None):
+        take = getattr(self.rsh, 'rsh_server_take_ack_samples', None)
+        if take is None:
+            return
+        with self._ack_lock:
+            count = take(self.server, self._ack_buf, len(self._ack_buf))
+            if count <= 0:
+                return
+            samples = [self._ack_buf[i].ms for i in range(count)]
+            self.pacer.observe_acks(samples, time.monotonic() if now is None else now)
+
+    def reset_pacer(self):
+        pacer = getattr(self, 'pacer', None)
+        if pacer is None:
+            return
+        lock = getattr(self, '_ack_lock', None)
+        take = getattr(self.rsh, 'rsh_server_take_ack_samples', None)
+        if lock is not None:
+            with lock:
+                if take is not None and hasattr(self, '_ack_buf'):
+                    take(self.server, self._ack_buf, len(self._ack_buf))
+                pacer.reset()
+        else:
+            pacer.reset()
 
     def report(self, every=10):
         """Every 10 s while a viewer is connected (or frames, acknowledgements or input moved): one
@@ -752,18 +890,22 @@ class AndroidHost:
         server; input: events the RDP server took from the viewer (rdp), handed to this host by kind,
         dropped here (no session, an older viewer), and control messages written to scrcpy or failed.
         Counts only: never a key, a position or text."""
-        acks, frames = (AckSample * 4096)(), (FrameSample * 4096)()
+        frames = (FrameSample * 4096)()
         last_rdp = None
+        last_sent = None
         while True:
             time.sleep(every)
-            a = [acks[i].ms for i in range(self.rsh.rsh_server_take_ack_samples(self.server, acks, 4096))]
+            self.drain_acks()
+            a, shed = self.pacer.take_report()
             n = self.rsh.rsh_server_take_frame_samples(self.server, frames, 4096)
             snap = ServerStats()
             self.rsh.rsh_server_snapshot(self.server, C.byref(snap))
             rdp = snap.input_events - last_rdp if last_rdp is not None and snap.input_events >= last_rdp else snap.input_events
             last_rdp = snap.input_events
+            sent = snap.sent_frames - last_sent if last_sent is not None and snap.sent_frames >= last_sent else snap.sent_frames
+            last_sent = snap.sent_frames
             line = stats_line(every, a, [frames[i].queue_ms for i in range(n)], [frames[i].send_ms for i in range(n)],
-                              snap, rdp, self.inputs.take(), self.session)
+                              snap, rdp, self.inputs.take(), self.session, sent_frames=sent, shed_frames=shed)
             if line:
                 log.info('%s', line)
     def error(self):
@@ -772,11 +914,31 @@ class AndroidHost:
             self.rsh.rsh_server_error(self.server, buffer, 512)
         return buffer.value.decode(errors='replace')
 
+    def wait_for_event(self):
+        fd = getattr(self, 'event_fd', -1)
+        if fd is not None and fd >= 0:
+            try:
+                if hasattr(select, 'poll'):
+                    poller = select.poll()
+                    poller.register(fd, select.POLLIN)
+                    ready = poller.poll(int(EVENT_WAIT_TIMEOUT_S * 1000))
+                else:
+                    ready, _, _ = select.select([fd], [], [], EVENT_WAIT_TIMEOUT_S)
+                if ready:
+                    os.read(fd, 8)
+            except (BlockingIOError, InterruptedError):
+                pass
+            except (OSError, ValueError):
+                self.event_fd = -1
+                time.sleep(0.002)
+        else:
+            time.sleep(0.002)
+
     def run(self):
         event = Event()
         while True:
             if not self.rsh.rsh_server_poll_event(self.server, C.byref(event)):
-                time.sleep(0.002)
+                self.wait_for_event()
                 continue
             try:
                 self.handle(event)
@@ -891,6 +1053,10 @@ class AndroidHost:
     def pump(self, s, generation):
         config, awaiting_keyframe, frames = b'', False, 0
         last_reset_at = float('-inf')
+        last_ack_poll = float('-inf')
+        pacer = getattr(self, 'pacer', None)
+        if pacer is not None:
+            self.reset_pacer()
 
         def maybe_reset():
             nonlocal awaiting_keyframe, last_reset_at
@@ -912,16 +1078,29 @@ class AndroidHost:
                     config = normalize_annexb_sps(payload)
                     continue
                 key = bool(pts_flags >> 61 & 1)
+                now = time.monotonic()
+                if pacer is not None:
+                    pacer.observe_frame(now)
+                    if now - last_ack_poll >= ACK_POLL_INTERVAL_S:
+                        self.drain_acks()
+                        last_ack_poll = now
                 if awaiting_keyframe and not key:
-                    if time.monotonic() - last_reset_at >= MIN_RESET_INTERVAL_S:
+                    if now - last_reset_at >= MIN_RESET_INTERVAL_S:
                         snap = ServerStats()
                         self.rsh.rsh_server_snapshot(self.server, C.byref(snap))
                         if snap.queued_frames < MAX_QUEUED_FRAMES:
                             maybe_reset()
+                    if pacer is not None:
+                        pacer.record_shed()
                     continue
                 snap = ServerStats()
                 self.rsh.rsh_server_snapshot(self.server, C.byref(snap))
-                if snap.queued_frames >= MAX_QUEUED_FRAMES:
+                should_shed = (pacer.should_shed(snap.queued_frames, snap.unacknowledged_frames, now,
+                                                 last_reset_at, is_key=key)
+                               if pacer is not None else snap.queued_frames >= MAX_QUEUED_FRAMES)
+                if should_shed:
+                    if pacer is not None:
+                        pacer.record_shed()
                     maybe_reset()
                     continue
                 data = config + payload if key else payload
@@ -929,6 +1108,8 @@ class AndroidHost:
                 if done == 0:
                     return                                   # that viewer is gone
                 if done < 0:                                 # queue full: skip to the next keyframe
+                    if pacer is not None:
+                        pacer.record_shed()
                     maybe_reset()
                 else:
                     awaiting_keyframe = False

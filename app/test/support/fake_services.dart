@@ -87,8 +87,25 @@ class FakeLink extends PhoneLink {
   /// Where the phone is reached while online.
   Endpoint endpointNow = const Endpoint('192.0.2.86', 47390, route: LinkRoute.lan);
 
+  /// Simulated control-link RTT returned by [measureRtt] (null falls back to address/mDNS rules).
+  Duration? rttNow;
+
+  /// Simulated LAN adverts returned by [seenOnLan].
+  List<PhoneAdvert> seenOnLanNow = const [];
+
   @override
   Endpoint? get endpoint => statusNow == LinkStatus.online ? endpointNow : null;
+
+  @override
+  List<PhoneAdvert> get seenOnLan => seenOnLanNow;
+
+  @override
+  Future<Duration?> measureRtt({
+    int samples = 3,
+    Duration fastThreshold = const Duration(milliseconds: 20),
+    Duration timeout = const Duration(milliseconds: 400),
+  }) async =>
+      statusNow == LinkStatus.online ? rttNow : null;
 
   @override
   List<String> get grants => grantsNow ?? phone?.grants ?? const [];

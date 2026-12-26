@@ -183,6 +183,31 @@ class PhoneLink extends ChangeNotifier {
     return control.request(op, params);
   }
 
+  /// Measures control-link round-trip time using `ping`/`pong`. Returns immediately after one fast
+  /// probe (`<= fastThreshold`), otherwise takes up to [samples] probes and returns the minimum so
+  /// a single jitter spike does not misclassify a fast direct path. Returns [timeout] when an open
+  /// control connection times out (proving latency exceeds [timeout]), or null when disconnected.
+  Future<Duration?> measureRtt({
+    int samples = 3,
+    Duration fastThreshold = const Duration(milliseconds: 20),
+    Duration timeout = const Duration(milliseconds: 400),
+  }) async {
+    final control = _control;
+    if (control == null || _status != LinkStatus.online || samples <= 0) return null;
+    Duration? best;
+    var timedOut = false;
+    for (var i = 0; i < samples; i++) {
+      final sample = await control.ping(timeout: timeout);
+      if (sample == null) {
+        if (control.isOpen) timedOut = true;
+        break;
+      }
+      if (best == null || sample < best) best = sample;
+      if (best <= fastThreshold) break;
+    }
+    return best ?? (timedOut ? timeout : null);
+  }
+
   /// An `rl-audio/1` or `rl-rdp/1` stream to the phone the control connection reached.
   Future<RawLink> openStream(String alpn, Map<String, Object?> header) async {
     final endpoint = this.endpoint;

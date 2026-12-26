@@ -102,6 +102,8 @@ class LinkConnection {
   late final StreamSubscription<Uint8List> _subscription;
   final _buffer = BytesBuilder(copy: false);
   final _pending = <int, Completer<Map<String, Object?>>>{};
+  final _pongs = <Completer<void>>[];
+  int _unmatchedPongs = 0;
   final _events = StreamController<Event>();
   final _done = Completer<LinkError?>();
   StreamController<Uint8List>? _raw;
@@ -121,6 +123,28 @@ class LinkConnection {
 
   void send(Map<String, Object?> frame) {
     if (!_closed) socket.add(encodeFrame(frame));
+  }
+
+  /// Sends one `ping` frame on `rl-ctl/1` and returns the round-trip time to `pong`, or null when
+  /// the connection is closed or no answer arrives within [timeout].
+  Future<Duration?> ping({Duration timeout = const Duration(milliseconds: 400)}) async {
+    if (_closed || _streaming) return null;
+    final pong = Completer<void>();
+    _pongs.add(pong);
+    var sent = false;
+    try {
+      final watch = Stopwatch()..start();
+      send({'op': 'ping'});
+      sent = true;
+      await pong.future.timeout(timeout);
+      return watch.elapsed;
+    } on TimeoutException {
+      if (_pongs.remove(pong) && sent) _unmatchedPongs++;
+      return null;
+    } on Object {
+      _pongs.remove(pong);
+      return null;
+    }
   }
 
   /// One request; its successful reply's frame, or the [LinkError] of a failed one.
@@ -195,7 +219,11 @@ class LinkConnection {
       case Ping():
         send({'op': 'pong'});
       case Pong():
-        break;
+        if (_unmatchedPongs > 0) {
+          _unmatchedPongs--;
+        } else if (_pongs.isNotEmpty) {
+          _pongs.removeAt(0).complete();
+        }
       case Event():
         _events.add(frame);
       case Reply(:final id):
@@ -219,6 +247,7 @@ class LinkConnection {
       _finish(const LinkError('timeout', 'nothing from the phone for too long'));
     } else if (quiet >= timings.pingAfter) {
       send({'op': 'ping'});
+      _unmatchedPongs++;
     }
   }
 
@@ -235,6 +264,10 @@ class LinkConnection {
       reply.completeError(error ?? const LinkError('closed', 'the connection ended'));
     }
     _pending.clear();
+    for (final pong in _pongs) {
+      pong.completeError(error ?? const LinkError('closed', 'the connection ended'));
+    }
+    _pongs.clear();
     _events.close();
     _raw?.close();
     _subscription.cancel();
