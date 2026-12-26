@@ -79,9 +79,20 @@ bool isLocalNetworkHost(String host) {
   return false;
 }
 
+/// Control-link RTT ceiling for the high-rate `lan` Android screen profile.
+const lanProfileMaxRtt = Duration(milliseconds: 40);
+
 /// Android screen stream profile (`lan` or `mesh`) for [endpoint].
-String screenProfileForEndpoint(Endpoint? endpoint) {
+///
+/// Direct LAN discovery always uses `lan`. For typed or overlay routes, a measured control-link
+/// [rtt] decides adaptively (`<= lanProfileMaxRtt` uses `lan` regardless of hostname or address
+/// prefix; higher RTT uses `mesh`). Without a measurement, same-LAN mDNS presence ([seenOnLan])
+/// selects `lan`, falling back to [isLocalNetworkHost] for `LinkRoute.manual`.
+String screenProfileForEndpoint(Endpoint? endpoint, {bool seenOnLan = false, Duration? rtt}) {
   if (endpoint == null) return 'mesh';
+  if (endpoint.route == LinkRoute.lan) return 'lan';
+  if (rtt != null) return rtt <= lanProfileMaxRtt ? 'lan' : 'mesh';
+  if (seenOnLan) return 'lan';
   return switch (endpoint.route) {
     LinkRoute.lan => 'lan',
     LinkRoute.mesh => 'mesh',
@@ -206,9 +217,19 @@ class _DesktopPageState extends State<DesktopPage> {
       final screen = _screen;
       // Android's clipboard goes through scrcpy's own messages (§7.3), not the RDP mirror.
       controller.clipboardSync = screen != 'android';
-      // Android's picture size and rate follow the path to the phone (docs/124 §7 profile):
-      // full LAN profile for LAN discovery or local-network manual addresses, mesh profile otherwise.
-      final profile = screen == 'android' ? screenProfileForEndpoint(widget.phone.link.endpoint) : null;
+      // Android's picture size and rate adapt to the live path (docs/124 §7 profile):
+      // direct LAN routes take `lan` at once; typed/overlay routes probe control-link RTT so
+      // low-latency peer paths get full rate while high-RTT relays stay on `mesh`.
+      String? profile;
+      if (screen == 'android') {
+        final link = widget.phone.link;
+        final endpoint = link.endpoint;
+        final rtt = endpoint != null && endpoint.route != LinkRoute.lan ? await link.measureRtt() : null;
+        if (!mounted || screen != _screen) return;
+        final currentEndpoint = link.endpoint;
+        final effectiveRtt = currentEndpoint == endpoint ? rtt : null;
+        profile = screenProfileForEndpoint(currentEndpoint, seenOnLan: link.seenOnLan.isNotEmpty, rtt: effectiveRtt);
+      }
       final session = DesktopSession.fromJson(await widget.phone.link.request('desktop.session', {
         'screen': screen,
         'profile': ?profile,

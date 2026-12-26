@@ -70,6 +70,44 @@ void main() {
     expect(seen.length, greaterThan(1));
   });
 
+  test('ping measures round-trip time and returns null on timeout or close', () async {
+    var answerPings = true;
+    final running = await gateway((peer) async {
+      await peer.forEach((frame) {
+        if (frame['op'] == 'ping' && answerPings) peer.send({'op': 'pong'});
+      });
+    });
+    final connection = await open(running, Alpn.control);
+    final rtt = await connection.ping(timeout: const Duration(seconds: 2));
+    expect(rtt, isNotNull);
+    expect(rtt!, lessThan(const Duration(seconds: 1)));
+
+    answerPings = false;
+    final timedOut = await connection.ping(timeout: const Duration(milliseconds: 60));
+    expect(timedOut, isNull);
+
+    // A late pong from the timed-out ping must not prematurely complete the next ping.
+    final delayed = await gateway((peer) async {
+      var count = 0;
+      await peer.forEach((frame) {
+        if (frame['op'] != 'ping') return;
+        count++;
+        final delay = count == 1 ? const Duration(milliseconds: 80) : const Duration(milliseconds: 120);
+        unawaited(Future<void>.delayed(delay, () {
+          if (!peer.closed.isCompleted) peer.send({'op': 'pong'});
+        }));
+      });
+    });
+    final slowConn = await open(delayed, Alpn.control);
+    expect(await slowConn.ping(timeout: const Duration(milliseconds: 30)), isNull);
+    final secondRtt = await slowConn.ping(timeout: const Duration(seconds: 1));
+    expect(secondRtt, isNotNull);
+    expect(secondRtt!, greaterThanOrEqualTo(const Duration(milliseconds: 90)));
+
+    connection.close();
+    expect(await connection.ping(timeout: const Duration(milliseconds: 60)), isNull);
+  });
+
   // covers: desktop.rungic-link-mac/E2
   test('another phone than the paired one is refused before anything is sent', () async {
     final frames = <Map<String, Object?>>[];
