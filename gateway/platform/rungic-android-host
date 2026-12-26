@@ -57,17 +57,22 @@ TEXT_SETTLE_S = 0.03                   # Unicode events this close together are 
 # Bound queued frames inside RDPServer before dropping to a fresh keyframe: RemoteSurface's
 # server caps at 32 frames (~355-533 ms), which lets Wi-Fi bursts build standing latency.
 MAX_QUEUED_FRAMES = 4
-MIN_RESET_INTERVAL_S = 1.0
+HARD_QUEUED_FRAMES = 24
+MIN_RESET_INTERVAL_S = 2.0
 # Adaptive in-flight frame pacing driven by live RDPGFX frame acknowledgements.
 ACK_POLL_INTERVAL_S = 0.25
 MIN_ACK_WINDOW_S = 10
+BURST_WINDOW_S = 2.0
+RECENT_DRAIN_WINDOW_S = 0.75
+SUSTAINED_CONGESTION_S = 0.9
 ACK_EWMA_ALPHA = 0.25
 FRAME_INTERVAL_ALPHA = 0.2
 FRAME_INTERVAL_DEFAULT_MS = 1000.0 / 90.0
-INFLIGHT_BUDGET_MIN = 3
+INFLIGHT_BUDGET_MIN = 6
 INFLIGHT_BUDGET_BASE = 6
 INFLIGHT_BUDGET_CAP = 28
-CONGESTION_DELAY_MS = 35.0
+MAX_BURST_BDP_MS = 200.0
+CONGESTION_DELAY_MS = 80.0
 EVENT_WAIT_TIMEOUT_S = 0.05
 
 # RDP input flags (MS-RDPBCGR 2.2.8.1.1.3.1.1)
@@ -494,32 +499,49 @@ class InputCounts:
 
 
 class AdaptiveFramePacer:
-    """Tracks live RDPGFX frame ACK latency and bounds unacknowledged frames in flight.
+    """Tracks live RDPGFX frame ACK latency and bounds standing unacknowledged backlog.
 
-    Clean low-latency or high-BDP paths keep full frame rate; when queueing delay grows above the
-    rolling base RTT, the in-flight budget tightens so standing latency is shed via a fresh keyframe
-    instead of building bufferbloat inside the transport.
+    Transient jitter bursts that drain by themselves (e.g. Wi-Fi radio duty-cycling or short
+    wireless stalls) are absorbed by sizing the in-flight budget to observed burst BDP and
+    requiring excess backlog to persist without draining before shedding. Only sustained standing
+    bufferbloat — where neither unacknowledged count nor recent minimum ACK drains back toward
+    base RTT — triggers a keyframe reset, avoiding mid-GOP encoder-reset freezes.
     """
 
-    def __init__(self, *, window_s=MIN_ACK_WINDOW_S, alpha=ACK_EWMA_ALPHA):
+    def __init__(self, *, window_s=MIN_ACK_WINDOW_S, alpha=ACK_EWMA_ALPHA,
+                 burst_window_s=BURST_WINDOW_S, drain_window_s=RECENT_DRAIN_WINDOW_S,
+                 sustained_s=SUSTAINED_CONGESTION_S):
         self._lock = threading.Lock()
         self._window_s = window_s
         self._alpha = alpha
+        self._burst_window_s = burst_window_s
+        self._drain_window_s = drain_window_s
+        self._sustained_s = sustained_s
         self._recent: collections.deque[tuple[float, float]] = collections.deque()
         self._report_acks: list[float] = []
         self._shed = 0
         self._last_frame_at: float | None = None
+        self._excess_since: float | None = None
         self.frame_interval_ms: float = FRAME_INTERVAL_DEFAULT_MS
         self.ack_ewma_ms: float | None = None
         self.min_ack_ms: float | None = None
+        self.recent_min_ack_ms: float | None = None
+        self.p95_ack_ms: float | None = None
 
     def reset(self):
         with self._lock:
             self._recent.clear()
             self._last_frame_at = None
+            self._excess_since = None
             self.frame_interval_ms = FRAME_INTERVAL_DEFAULT_MS
             self.ack_ewma_ms = None
             self.min_ack_ms = None
+            self.recent_min_ack_ms = None
+            self.p95_ack_ms = None
+
+    def clear_congestion(self):
+        with self._lock:
+            self._excess_since = None
 
     def observe_frame(self, now: float):
         with self._lock:
@@ -530,10 +552,35 @@ class AdaptiveFramePacer:
                                               + (1.0 - FRAME_INTERVAL_ALPHA) * self.frame_interval_ms)
             self._last_frame_at = now
 
+    def _recompute_stats_locked(self, now: float) -> None:
+        if not self._recent:
+            self.min_ack_ms = None
+            self.recent_min_ack_ms = None
+            self.p95_ack_ms = None
+            return
+        burst_cutoff = now - self._burst_window_s
+        drain_cutoff = now - self._drain_window_s
+        self.min_ack_ms = min(ms for _, ms in self._recent)
+        burst_vals = sorted(ms for ts, ms in self._recent if ts >= burst_cutoff)
+        if not burst_vals:
+            burst_vals = sorted(ms for _, ms in self._recent)
+        self.p95_ack_ms = burst_vals[min(len(burst_vals) - 1, int(0.95 * len(burst_vals)))]
+        recent_vals = [ms for ts, ms in self._recent if ts >= drain_cutoff]
+        self.recent_min_ack_ms = min(recent_vals) if recent_vals else self.min_ack_ms
+
+    def _prune_locked(self, now: float) -> bool:
+        cutoff = now - self._window_s
+        pruned = False
+        while self._recent and self._recent[0][0] < cutoff:
+            self._recent.popleft()
+            pruned = True
+        if pruned:
+            self._recompute_stats_locked(now)
+        return pruned
+
     def observe_acks(self, samples: list[float], now: float):
         if not samples:
             return
-        cutoff = now - self._window_s
         with self._lock:
             for ms in samples:
                 if ms < 0:
@@ -544,33 +591,59 @@ class AdaptiveFramePacer:
                     self.ack_ewma_ms = ms
                 else:
                     self.ack_ewma_ms = self._alpha * ms + (1.0 - self._alpha) * self.ack_ewma_ms
-            while self._recent and self._recent[0][0] < cutoff:
-                self._recent.popleft()
-            self.min_ack_ms = min((ms for _, ms in self._recent), default=None)
+            if not self._prune_locked(now):
+                self._recompute_stats_locked(now)
+
+    def _standing_delay_locked(self) -> float:
+        if self.min_ack_ms is None or self.recent_min_ack_ms is None:
+            return 0.0
+        return max(0.0, self.recent_min_ack_ms - self.min_ack_ms)
+
+    def _inflight_budget_locked(self, standing_delay: float) -> int:
+        base_rtt = self.min_ack_ms
+        if base_rtt is None:
+            return INFLIGHT_BUDGET_BASE
+        interval = max(4.0, self.frame_interval_ms)
+        if standing_delay <= CONGESTION_DELAY_MS:
+            p95_rtt = self.p95_ack_ms
+            burst_rtt = min(MAX_BURST_BDP_MS, max(base_rtt, p95_rtt if p95_rtt is not None else base_rtt))
+            bdp_frames = int(math.ceil(burst_rtt / interval)) + 4
+            return max(INFLIGHT_BUDGET_BASE, min(INFLIGHT_BUDGET_CAP, bdp_frames))
+        bdp_frames = int(math.ceil(base_rtt / interval)) + 4
+        base = max(INFLIGHT_BUDGET_BASE, min(INFLIGHT_BUDGET_CAP, bdp_frames))
+        reduction = int((standing_delay - CONGESTION_DELAY_MS) / 25.0) + 1
+        return max(INFLIGHT_BUDGET_MIN, base - reduction)
 
     def inflight_budget(self) -> int:
         with self._lock:
-            ewma = self.ack_ewma_ms
-            base_rtt = self.min_ack_ms
-            interval = self.frame_interval_ms
-        if ewma is None or base_rtt is None:
-            return INFLIGHT_BUDGET_BASE
-        bdp_frames = int(math.ceil(base_rtt / max(4.0, interval))) + 4
-        base = max(INFLIGHT_BUDGET_BASE, min(INFLIGHT_BUDGET_CAP, bdp_frames))
-        queue_delay = max(0.0, ewma - base_rtt)
-        if queue_delay <= CONGESTION_DELAY_MS:
-            return base
-        reduction = int((queue_delay - CONGESTION_DELAY_MS) / 20.0) + 1
-        return max(INFLIGHT_BUDGET_MIN, base - reduction)
+            return self._inflight_budget_locked(self._standing_delay_locked())
 
     def should_shed(self, queued_frames: int, unacknowledged_frames: int, now: float,
                     last_reset_at: float, *, is_key: bool = False) -> bool:
-        if queued_frames >= MAX_QUEUED_FRAMES:
-            return True
         if is_key:
             return False
-        if unacknowledged_frames >= self.inflight_budget() and (now - last_reset_at) >= MIN_RESET_INTERVAL_S:
+        if queued_frames >= HARD_QUEUED_FRAMES:
+            with self._lock:
+                self._excess_since = None
             return True
+        with self._lock:
+            self._prune_locked(now)
+            standing_delay = self._standing_delay_locked()
+            budget = self._inflight_budget_locked(standing_delay)
+            queued_excess = queued_frames >= MAX_QUEUED_FRAMES
+            inflight_excess = (
+                unacknowledged_frames >= budget
+                and (standing_delay > CONGESTION_DELAY_MS or unacknowledged_frames >= INFLIGHT_BUDGET_CAP)
+            )
+            if not (queued_excess or inflight_excess):
+                self._excess_since = None
+                return False
+            if self._excess_since is None:
+                self._excess_since = now
+            excess_dur = now - self._excess_since
+            if excess_dur >= self._sustained_s and (now - last_reset_at) >= MIN_RESET_INTERVAL_S:
+                self._excess_since = None
+                return True
         return False
 
     def record_shed(self):
@@ -1112,6 +1185,8 @@ class AndroidHost:
                         pacer.record_shed()
                     maybe_reset()
                 else:
+                    if awaiting_keyframe and pacer is not None:
+                        pacer.clear_congestion()
                     awaiting_keyframe = False
                 frames += 1
         except (EOFError, OSError):

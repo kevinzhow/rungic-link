@@ -360,3 +360,68 @@ def test_streaming_device_requests_go_to_the_device_backend_only():
     finally:
         del os.environ['RUNGIC_DEVICE_SOCKET']
         server.close()
+
+
+def test_desktop_backend_answers_detects_loopback_listener_without_dummy_connect():
+    """Probing whether rungic-android-host is listening on 127.0.0.1 must not open-and-close
+    a dummy TCP connection to FreeRDP (which triggers ERRCONNECT_CONNECT_TRANSPORT_FAILED)."""
+    if not os.access('/proc/net/tcp', os.R_OK):
+        pytest.skip('/proc/net/tcp not readable on this platform')
+    server = socket.create_server(('127.0.0.1', 0))
+    server.setblocking(False)
+    port = server.getsockname()[1]
+    try:
+        assert backends.DesktopBackend.answers(('127.0.0.1', port)) is True
+        # No client connection should have arrived at the listener.
+        with pytest.raises(BlockingIOError):
+            server.accept()
+    finally:
+        server.close()
+    assert backends.DesktopBackend.answers(('127.0.0.1', port)) is False
+
+
+def test_desktop_backend_answers_proc_tcp_variants_and_fallback(monkeypatch):
+    """Covers wildcard 0.0.0.0, non-LISTEN states, dual-stack IPv6 (:: / ::ffff:127.0.0.1),
+    and fallback to socket.create_connection when /proc/net/tcp is unavailable."""
+    port = 47391
+    port_hex = f'{port:04X}'
+    packed = int.from_bytes(socket.inet_aton('127.0.0.1'), sys.byteorder)
+    v4mapped = int.from_bytes(b'\x00\x00\xff\xff', sys.byteorder)
+    orig_read_text = backends.Path.read_text
+
+    def stub_proc(tcp4_text, tcp6_text=''):
+        def fake_read(self, *args, **kwargs):
+            if str(self) == '/proc/net/tcp':
+                if isinstance(tcp4_text, Exception):
+                    raise tcp4_text
+                return tcp4_text
+            if str(self) == '/proc/net/tcp6':
+                if isinstance(tcp6_text, Exception):
+                    raise tcp6_text
+                return tcp6_text
+            return orig_read_text(self, *args, **kwargs)
+        monkeypatch.setattr(backends.Path, 'read_text', fake_read)
+
+    # Non-LISTEN states (01 ESTABLISHED, 06 TIME_WAIT) on the port must return False.
+    stub_proc(f'hdr\n  0: {packed:08X}:{port_hex} 00000000:0000 01\n  1: 00000000:{port_hex} 00000000:0000 06\n', 'hdr\n')
+    assert backends.DesktopBackend.answers(('127.0.0.1', port)) is False
+
+    # Wildcard 0.0.0.0 LISTEN matches.
+    stub_proc(f'hdr\n  0: 00000000:{port_hex} 00000000:0000 0A\n', 'hdr\n')
+    assert backends.DesktopBackend.answers(('127.0.0.1', port)) is True
+
+    # Dual-stack IPv6 :: LISTEN matches via /proc/net/tcp6.
+    stub_proc('hdr\n', f'hdr\n  0: 00000000000000000000000000000000:{port_hex} 00000000000000000000000000000000:0000 0A\n')
+    assert backends.DesktopBackend.answers(('127.0.0.1', port)) is True
+
+    # IPv4-mapped IPv6 ::ffff:127.0.0.1 LISTEN matches via /proc/net/tcp6.
+    stub_proc('hdr\n', f'hdr\n  0: 0000000000000000{v4mapped:08X}{packed:08X}:{port_hex} 00000000000000000000000000000000:0000 0A\n')
+    assert backends.DesktopBackend.answers(('127.0.0.1', port)) is True
+
+    # Missing /proc/net/tcp falls back to socket.create_connection.
+    stub_proc(FileNotFoundError('/proc/net/tcp'))
+    server = socket.create_server(('127.0.0.1', 0))
+    try:
+        assert backends.DesktopBackend.answers(('127.0.0.1', server.getsockname()[1])) is True
+    finally:
+        server.close()

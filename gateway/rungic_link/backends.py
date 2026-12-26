@@ -671,6 +671,30 @@ class DesktopBackend:
 
     @staticmethod
     def answers(address):
+        host, port = address
+        if host == '127.0.0.1':
+            try:
+                packed = int.from_bytes(socket.inet_aton(host), sys.byteorder)
+                targets4 = (f'{packed:08X}:{port:04X}', f'00000000:{port:04X}')
+                for line in Path('/proc/net/tcp').read_text().splitlines()[1:]:
+                    parts = line.split()
+                    if len(parts) >= 4 and parts[3] == '0A' and parts[1] in targets4:
+                        return True
+                try:
+                    v4mapped = int.from_bytes(bytes((0, 0, 0xFF, 0xFF)), sys.byteorder)
+                    targets6 = (
+                        f'00000000000000000000000000000000:{port:04X}',
+                        f'0000000000000000{v4mapped:08X}{packed:08X}:{port:04X}',
+                    )
+                    for line in Path('/proc/net/tcp6').read_text().splitlines()[1:]:
+                        parts = line.split()
+                        if len(parts) >= 4 and parts[3] == '0A' and parts[1] in targets6:
+                            return True
+                except OSError:
+                    pass
+                return False
+            except OSError:
+                pass
         try:
             socket.create_connection(address, timeout=1).close()
             return True

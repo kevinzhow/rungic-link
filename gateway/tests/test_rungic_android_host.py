@@ -723,33 +723,57 @@ def test_adaptive_frame_pacer_bounds_congestion_and_recovers():
 
     # Low-RTT uncongested LAN (7 ms): full base budget, no shedding at normal in-flight depth.
     pacer.observe_acks([7.0, 7.5, 7.2], now=1.0)
-    assert pacer.inflight_budget() == 6
+    assert pacer.inflight_budget() == host.INFLIGHT_BUDGET_BASE
     assert not pacer.should_shed(queued_frames=0, unacknowledged_frames=2, now=2.0, last_reset_at=0.0)
 
-    # Queueing delay grows (10 ms base -> 115 ms EWMA): budget tightens down to INFLIGHT_BUDGET_MIN.
+    # Standing queueing delay persists past the drain window (7 ms base -> 130 ms standing min):
+    # budget tightens down to INFLIGHT_BUDGET_MIN, and sheds only after sustained excess.
     pacer.observe_acks([120.0, 125.0, 130.0, 130.0], now=2.0)
     assert pacer.inflight_budget() == host.INFLIGHT_BUDGET_MIN
-    assert pacer.should_shed(queued_frames=0, unacknowledged_frames=3, now=2.5, last_reset_at=1.0)
+    assert not pacer.should_shed(queued_frames=0, unacknowledged_frames=6, now=2.0, last_reset_at=0.0)
+    assert pacer.should_shed(queued_frames=0, unacknowledged_frames=6, now=3.0, last_reset_at=0.0)
     # Within MIN_RESET_INTERVAL_S, adaptive shed waits instead of stalling for a keyframe it cannot request yet.
-    assert not pacer.should_shed(queued_frames=0, unacknowledged_frames=3, now=2.5, last_reset_at=2.2)
-    # Hard queue cap still sheds immediately, while soft in-flight cap respects MIN_RESET_INTERVAL_S.
-    assert pacer.should_shed(queued_frames=host.MAX_QUEUED_FRAMES, unacknowledged_frames=0, now=2.5, last_reset_at=2.2)
-    # Recovery IDR keyframes pass through soft in-flight shedding when server queue has room.
-    assert not pacer.should_shed(queued_frames=0, unacknowledged_frames=8, now=2.5, last_reset_at=1.0, is_key=True)
-    assert pacer.should_shed(queued_frames=host.MAX_QUEUED_FRAMES, unacknowledged_frames=8, now=2.5, last_reset_at=1.0, is_key=True)
+    assert not pacer.should_shed(queued_frames=0, unacknowledged_frames=6, now=4.5, last_reset_at=3.0)
+    # Hard queue cap sheds immediately on P-frames (never keyframes), while moderate queue waits for sustained_s.
+    assert pacer.should_shed(queued_frames=host.HARD_QUEUED_FRAMES, unacknowledged_frames=0, now=4.5, last_reset_at=3.0)
+    # Recovery IDR keyframes always pass through (never shed the recovery point).
+    assert not pacer.should_shed(queued_frames=0, unacknowledged_frames=12, now=5.5, last_reset_at=3.0, is_key=True)
+    assert not pacer.should_shed(queued_frames=host.HARD_QUEUED_FRAMES, unacknowledged_frames=12, now=5.5, last_reset_at=3.0, is_key=True)
 
-    # Congestion clears: EWMA converges back toward base RTT and budget opens back up.
+    # Congestion clears: recent minimum drains back to base RTT and budget opens back up.
     for i in range(8):
-        pacer.observe_acks([7.0], now=3.0 + i * 0.1)
-    assert pacer.inflight_budget() == 6
+        pacer.observe_acks([7.0], now=6.0 + i * 0.1)
+    assert pacer.inflight_budget() == host.INFLIGHT_BUDGET_BASE
 
-    # Clean high-BDP WAN path (100 ms base RTT at 90 fps) scales budget with live frame cadence.
+    # Clean high-BDP WAN path (100 ms base RTT at 90 fps) scales budget with live frame cadence,
+    # tightens under standing delay, and recovers once delay drains.
     wan = host.AdaptiveFramePacer(window_s=10, alpha=0.5)
     for i in range(10):
         wan.observe_frame(1.0 + i * (1.0 / 90.0))
     wan.observe_acks([100.0, 102.0, 99.0], now=1.2)
-    assert wan.inflight_budget() >= 13
-    assert not wan.should_shed(queued_frames=0, unacknowledged_frames=10, now=5.0, last_reset_at=0.0)
+    clean_budget = wan.inflight_budget()
+    assert clean_budget >= 13
+    assert not wan.should_shed(queued_frames=0, unacknowledged_frames=10, now=2.0, last_reset_at=0.0)
+    # Standing delay (+200 ms past drain window) tightens budget below clean_budget.
+    wan.observe_acks([300.0, 305.0, 310.0], now=2.5)
+    tight_budget = wan.inflight_budget()
+    assert tight_budget < clean_budget
+    # Draining back to base RTT re-opens the budget.
+    for i in range(8):
+        wan.observe_acks([100.0], now=3.5 + i * 0.1)
+    assert wan.inflight_budget() >= clean_budget
+    # Stale ACK samples past window_s are pruned on should_shed even when no new ACKs arrive.
+    assert not wan.should_shed(queued_frames=0, unacknowledged_frames=10, now=20.0, last_reset_at=0.0)
+    assert wan.min_ack_ms is None and wan.recent_min_ack_ms is None and wan.p95_ack_ms is None
+
+    # Partial expiration inside window_s recomputes min_ack_ms so expired low RTTs do not create phantom delay.
+    partial = host.AdaptiveFramePacer(window_s=10, alpha=0.5)
+    partial.observe_acks([8.0], now=1.0)
+    partial.observe_acks([150.0], now=5.0)
+    assert not partial.should_shed(queued_frames=0, unacknowledged_frames=6, now=12.0, last_reset_at=0.0)
+    assert partial.min_ack_ms == 150.0
+    assert partial.recent_min_ack_ms == 150.0
+    assert not partial.should_shed(queued_frames=0, unacknowledged_frames=6, now=13.5, last_reset_at=0.0)
 
     acks, shed = pacer.take_report()
     assert len(acks) == 15 and shed == 0
@@ -794,31 +818,34 @@ def test_wait_for_event_wakes_immediately_from_event_fd():
         os.close(w_fd)
 
 
-def test_pump_sheds_congested_backlog_and_recovers_on_keyframe():
+def test_pump_sheds_congested_backlog_and_recovers_on_keyframe(monkeypatch):
     video, phone = socket.socketpair()
     s = object.__new__(host.Scrcpy)
     s.video, s.control, s.lock, s.meta, s._size = video, None, threading.Lock(), 0, (872, 1920)
     resets = []
-    s.reset_video = lambda: resets.append(time.monotonic())
+    fake_now = [12.0]
+    monkeypatch.setattr(host.time, 'monotonic', lambda: fake_now[0])
+    s.reset_video = lambda: resets.append(fake_now[0])
 
     class CongestedRsh:
         def __init__(self):
             self.frames = []
             self.disconnected = []
             self.unacked = 0
-            self.acks = [9.0, 120.0, 130.0, 130.0]
+            self.step = 0
             self.reset_drained = False
 
         def rsh_server_take_ack_samples(self, server, buf, cap):
             if not self.reset_drained:
-                # Simulate initial stale ACK drain during reset_pacer(); fresh ACKs arrive once pumping starts.
                 self.reset_drained = True
                 return 0
-            n = min(len(self.acks), cap)
-            for i in range(n):
-                buf[i].ms = self.acks[i]
-            self.acks = self.acks[n:]
-            return n
+            if self.step == 0:
+                buf[0].ms = 9.0
+                return 1
+            if self.step >= 2:
+                buf[0].ms = 180.0
+                return 1
+            return 0
 
         def rsh_server_snapshot(self, server, snap_ref):
             snap = snap_ref._obj
@@ -827,28 +854,33 @@ def test_pump_sheds_congested_backlog_and_recovers_on_keyframe():
 
         def rsh_server_submit(self, server, generation, data, size, width, height, key):
             self.frames.append((key, size))
-            self.unacked = 4 if len(self.frames) == 1 else 1
+            self.step += 1
+            fake_now[0] += 0.4
+            self.unacked = 8 if len(self.frames) < 4 else 1
             return 1
 
         def rsh_server_disconnect(self, server, generation):
             self.disconnected.append(generation)
 
     h = android_host(s)
-    h.pacer = host.AdaptiveFramePacer(window_s=10, alpha=0.5)
+    h.pacer = host.AdaptiveFramePacer(window_s=10, alpha=0.5, drain_window_s=0.3, sustained_s=0.3)
     h._ack_lock = threading.Lock()
     h._ack_buf = (host.AckSample * 64)()
     h.rsh, h.server, h.generation = CongestedRsh(), None, 9
 
     key_frame = b'\0\0\0\1\x65' + b'K' * 100
     delta_frame = b'\0\0\0\1\x41' + b'P' * 40
-    # 1: config, 2: IDR (submitted, sets unacked=4), 3: P-frame (shed via adaptive pacer -> reset_video),
-    # 4: P-frame (skipped while awaiting keyframe), 5: fresh IDR (recovers!)
+    # 1: config, 2: IDR (base RTT 9ms), 3-4: P-frames building sustained standing congestion
+    # (180ms ACKs + unacked=8 persisting >= sustained_s), 5: P-frame triggers shed + reset_video,
+    # 6: P-frame skipped while awaiting keyframe, 7: fresh IDR recovers.
     stream = [
         (1 << 62, X70_CONFIG),
         ((1 << 61) | 1000, key_frame),
         (12000, delta_frame),
         (24000, delta_frame),
-        ((1 << 61) | 36000, key_frame),
+        (36000, delta_frame),
+        (48000, delta_frame),
+        ((1 << 61) | 60000, key_frame),
     ]
     for flags, payload in stream:
         phone.sendall(struct.pack('>QI', flags, len(payload)) + payload)
@@ -857,6 +889,209 @@ def test_pump_sheds_congested_backlog_and_recovers_on_keyframe():
     h.pump(s, 9)
     video.close()
     assert len(resets) == 1
-    assert [k for k, _ in h.rsh.frames] == [1, 1]
+    assert [k for k, _ in h.rsh.frames] == [1, 0, 0, 1]
     acks, shed = h.pacer.take_report()
-    assert len(acks) == 4 and shed == 2
+    assert len(acks) == 3 and shed == 2
+
+
+def test_adaptive_frame_pacer_does_not_shed_on_periodic_wifi_jitter_that_drains():
+    """Reproduces a duty-cycled Wi-Fi link with 109 ms radio blackouts on a 218.5 ms period at
+    90 fps: unacked peaks at 10-14 during each blackout and drains to 0-2 in the ON window.
+    Transient jitter that drains by itself must never trigger mid-GOP reset_video shedding."""
+    pacer = host.AdaptiveFramePacer(window_s=10, alpha=0.25)
+    t = 12.0
+    interval = 1.0 / 90.0
+    shed_calls = 0
+    for i in range(450):  # 5 seconds at 90 fps (~23 blackout cycles)
+        t += interval
+        pacer.observe_frame(t)
+        phase_ms = ((i * interval) * 1000.0) % 218.5
+        if phase_ms < 109.0:
+            # Inside 109 ms Wi-Fi blackout: frames accumulate in flight, no ACKs arrive yet.
+            unacked = min(14, int(phase_ms / (interval * 1000.0)) + 1)
+        else:
+            # ON window opens: burst of ACKs arrives spanning 2 ms..130 ms and unacked drains to 0-2.
+            if i % 3 == 0:
+                pacer.observe_acks([2.0, 15.0, 45.0, 95.0, 128.0], now=t)
+            unacked = 1 if (i % 2 == 0) else 0
+        if pacer.should_shed(queued_frames=0, unacknowledged_frames=unacked, now=t, last_reset_at=0.0):
+            shed_calls += 1
+    assert shed_calls == 0, f'draining 109 ms Wi-Fi sawtooth triggered {shed_calls} false sheds'
+
+
+def test_adaptive_frame_pacer_does_not_shed_idle_stream_on_jitter_spike():
+    """Reproduces a low-FPS idle stream (~11 fps, ack p50 67.8 p95 196.2 ms, queued 0):
+    idle traffic must not false-shed on a single Wi-Fi spike."""
+    pacer = host.AdaptiveFramePacer(window_s=10, alpha=0.25)
+    t = 1.0
+    for i in range(50):
+        t += 0.095  # ~11 fps idle
+        pacer.observe_frame(t)
+        pacer.observe_acks([30.0 if i % 2 == 0 else 196.0], now=t)
+        assert not pacer.should_shed(queued_frames=0, unacknowledged_frames=3, now=t, last_reset_at=0.0)
+
+
+def test_adaptive_frame_pacer_sheds_only_after_sustained_standing_congestion():
+    """Real standing bufferbloat (unacked stays above budget continuously without draining and
+    even recent minimum ACK stays elevated) sheds once, respects cooldown, and stops once cleared."""
+    pacer = host.AdaptiveFramePacer(window_s=10, alpha=0.5)
+    t = 1.0
+    for i in range(20):
+        t += 1.0 / 90.0
+        pacer.observe_frame(t)
+    pacer.observe_acks([8.0, 9.0, 8.5], now=t)
+
+    # Standing congestion begins: ACKs never drop back to base RTT and unacked stays above budget.
+    shed_times = []
+    last_reset = float('-inf')
+    for i in range(180):  # 2.0 s of unbroken congestion
+        t += 1.0 / 90.0
+        pacer.observe_frame(t)
+        if i % 5 == 0:
+            pacer.observe_acks([220.0 + i * 2.0], now=t)
+        if pacer.should_shed(queued_frames=0, unacknowledged_frames=24, now=t, last_reset_at=last_reset):
+            shed_times.append(t)
+            last_reset = t
+    assert len(shed_times) == 1, f'expected exactly 1 shed after sustained congestion, got {len(shed_times)}'
+    # Must not shed immediately on the very first congested frame (< 0.8 s).
+    assert shed_times[0] - (1.0 + 20 / 90.0) >= 0.85
+
+    # Once congestion drains, shedding stops.
+    t += 0.2
+    assert not pacer.should_shed(queued_frames=0, unacknowledged_frames=1, now=t, last_reset_at=last_reset)
+
+
+def test_pump_does_not_reset_scrcpy_during_draining_wifi_sawtooth(monkeypatch):
+    """End-to-end pump() over 180 frames with a draining 109 ms Wi-Fi sawtooth must submit all
+    frames with 0 scrcpy reset_video() calls and 0 shed frames."""
+    video, phone = socket.socketpair()
+    s = object.__new__(host.Scrcpy)
+    s.video, s.control, s.lock, s.meta, s._size = video, None, threading.Lock(), 0, (872, 1920)
+    resets = []
+    s.reset_video = lambda: resets.append(1)
+
+    fake_now = [100.0]
+    monkeypatch.setattr(host.time, 'monotonic', lambda: fake_now[0])
+
+    class SawtoothRsh:
+        def __init__(self):
+            self.frames = []
+            self.disconnected = []
+            self.step = 0
+            self.pending_acks = []
+
+        def rsh_server_take_ack_samples(self, server, buf, cap):
+            n = min(len(self.pending_acks), cap)
+            for i in range(n):
+                buf[i].ms = self.pending_acks[i]
+            self.pending_acks = self.pending_acks[n:]
+            return n
+
+        def rsh_server_snapshot(self, server, snap_ref):
+            snap = snap_ref._obj
+            snap.queued_frames = 0
+            phase_ms = (self.step * (1000.0 / 90.0)) % 218.5
+            snap.unacknowledged_frames = min(13, int(phase_ms / 11.1) + 1) if phase_ms < 109.0 else 1
+
+        def rsh_server_submit(self, server, generation, data, size, width, height, key):
+            self.frames.append((key, size))
+            self.step += 1
+            fake_now[0] += 1.0 / 90.0
+            phase_ms = (self.step * (1000.0 / 90.0)) % 218.5
+            if phase_ms >= 109.0:
+                self.pending_acks.extend([2.0, 35.0, 125.0])
+            return 1
+
+        def rsh_server_disconnect(self, server, generation):
+            self.disconnected.append(generation)
+
+    h = android_host(s)
+    h.pacer = host.AdaptiveFramePacer(window_s=10, alpha=0.25)
+    h._ack_lock = threading.Lock()
+    h._ack_buf = (host.AckSample * 256)()
+    h.rsh, h.server, h.generation = SawtoothRsh(), None, 11
+
+    key_frame = b'\0\0\0\1\x65' + b'K' * 100
+    delta_frame = b'\0\0\0\1\x41' + b'P' * 40
+    stream = [(1 << 62, X70_CONFIG), ((1 << 61) | 1000, key_frame)]
+    stream += [(1000 + i * 11111, delta_frame) for i in range(1, 180)]
+    for flags, payload in stream:
+        phone.sendall(struct.pack('>QI', flags, len(payload)) + payload)
+    phone.close()
+
+    h.pump(s, 11)
+    video.close()
+    acks, shed = h.pacer.take_report()
+    assert resets == [], f'unexpected scrcpy reset_video calls: {len(resets)}'
+    assert shed == 0, f'unexpected shed frames: {shed}'
+    assert len(h.rsh.frames) == 180
+
+
+def test_adaptive_frame_pacer_does_not_shed_on_idle_to_active_ramp_or_brief_queue_burst():
+    """Transitioning from 10 fps idle to 90 fps active scroll during a 109 ms Wi-Fi blackout can
+    briefly push queued_frames to 4-8 and unacked to 7-12 before draining. Never trigger mid-GOP
+    reset_video on a brief burst."""
+    pacer = host.AdaptiveFramePacer(window_s=10, alpha=0.25)
+    t = 12.0
+    # 5 s of low-fps idle over 109 ms Wi-Fi sawtooth
+    for i in range(40):
+        t += 0.125
+        pacer.observe_frame(t)
+        ack = 128.0 if (i % 2 == 0) else 12.0
+        pacer.observe_acks([ack], now=t)
+        assert not pacer.should_shed(queued_frames=0, unacknowledged_frames=2, now=t, last_reset_at=float('-inf'))
+
+    # Sudden jump to 90 fps active scroll with a 150 ms blackout causing queued_frames=6 and unacked=10
+    shed_count = 0
+    for i in range(15):  # 167 ms burst
+        t += 1.0 / 90.0
+        pacer.observe_frame(t)
+        q = 6 if 3 <= i <= 11 else 0
+        if pacer.should_shed(queued_frames=q, unacknowledged_frames=10, now=t, last_reset_at=float('-inf')):
+            shed_count += 1
+    assert shed_count == 0, f'false shed {shed_count} times on brief idle->active queue burst'
+
+    # Even if queued_frames hits 6 on a keyframe, never shed a keyframe.
+    t += 1.0 / 90.0
+    assert not pacer.should_shed(queued_frames=6, unacknowledged_frames=10, now=t, last_reset_at=float('-inf'), is_key=True)
+
+
+def test_adaptive_frame_pacer_sheds_on_sustained_queue_or_hard_queue_cap():
+    """Sustained queued_frames >= MAX_QUEUED_FRAMES past the congestion window OR reaching the
+    hard queue cap near rsh_server's 32-frame limit must still shed to prevent unbounded lag."""
+    pacer = host.AdaptiveFramePacer(window_s=10, alpha=0.25)
+    t = 1.0
+    for _ in range(15):
+        t += 1.0 / 60.0
+        pacer.observe_frame(t)
+        pacer.observe_acks([11.0], now=t)
+
+    # Boundary below MAX_QUEUED_FRAMES (3) never sheds without inflight congestion.
+    assert not pacer.should_shed(queued_frames=host.MAX_QUEUED_FRAMES - 1, unacknowledged_frames=2,
+                                 now=t + 2.0, last_reset_at=float('-inf'))
+    # Boundary below HARD_QUEUED_FRAMES (23) waits for sustained_s rather than shedding immediately.
+    assert not pacer.should_shed(queued_frames=host.HARD_QUEUED_FRAMES - 1, unacknowledged_frames=2,
+                                 now=t + 2.1, last_reset_at=float('-inf'))
+    # clear_congestion() resets the sustained timer so a subsequent excess starts a fresh window
+    # (without clear_congestion, (t + 3.05) - (t + 2.1) == 0.95 >= 0.9 would shed here).
+    pacer.clear_congestion()
+    assert not pacer.should_shed(queued_frames=host.MAX_QUEUED_FRAMES, unacknowledged_frames=2,
+                                 now=t + 2.5, last_reset_at=float('-inf'))
+    assert not pacer.should_shed(queued_frames=host.MAX_QUEUED_FRAMES, unacknowledged_frames=2,
+                                 now=t + 3.05, last_reset_at=float('-inf'))
+
+    # Hard queue cap sheds immediately on P-frames (never on keyframes).
+    assert not pacer.should_shed(queued_frames=host.HARD_QUEUED_FRAMES, unacknowledged_frames=12,
+                                 now=t + 3.1, last_reset_at=float('-inf'), is_key=True)
+    assert pacer.should_shed(queued_frames=host.HARD_QUEUED_FRAMES, unacknowledged_frames=12,
+                             now=t + 3.1, last_reset_at=float('-inf'), is_key=False)
+
+    # Moderate queued_frames == MAX_QUEUED_FRAMES resets timer if queue drains mid-window, and
+    # sheds only after persisting continuously across sustained_s.
+    pacer2 = host.AdaptiveFramePacer(window_s=10, alpha=0.25)
+    assert not pacer2.should_shed(queued_frames=host.MAX_QUEUED_FRAMES, unacknowledged_frames=2, now=1.0, last_reset_at=float('-inf'))
+    assert not pacer2.should_shed(queued_frames=host.MAX_QUEUED_FRAMES, unacknowledged_frames=2, now=1.6, last_reset_at=float('-inf'))
+    assert not pacer2.should_shed(queued_frames=0, unacknowledged_frames=2, now=1.7, last_reset_at=float('-inf'))
+    assert not pacer2.should_shed(queued_frames=host.MAX_QUEUED_FRAMES, unacknowledged_frames=2, now=2.0, last_reset_at=float('-inf'))
+    assert not pacer2.should_shed(queued_frames=host.MAX_QUEUED_FRAMES, unacknowledged_frames=2, now=2.5, last_reset_at=float('-inf'))
+    assert pacer2.should_shed(queued_frames=host.MAX_QUEUED_FRAMES, unacknowledged_frames=2, now=2.95, last_reset_at=float('-inf'))
