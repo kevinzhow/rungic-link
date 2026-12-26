@@ -40,13 +40,18 @@ class PushEvent {
   final int seq;
 }
 
+/// Whether Link's conversations may be system bubbles (Android). [off]: bubbles are switched off for
+/// the whole device; [selected]: only conversations the person picked on their notification.
+enum BubbleAccess { all, selected, none, off }
+
 /// What keeps the link up in the background (NativeBridge.backgroundInfo).
 class BackgroundInfo {
-  const BackgroundInfo({required this.batteryExempt, this.autostart});
+  const BackgroundInfo({required this.batteryExempt, this.autostart, this.bubbles});
 
   factory BackgroundInfo.fromMap(Map<Object?, Object?> map) => BackgroundInfo(
     batteryExempt: map['batteryExempt'] == true,
     autostart: map['autostart'] as String?,
+    bubbles: BubbleAccess.values.asNameMap()[map['bubbles']],
   );
 
   /// Left out of battery optimisation (Doze does not cut its network).
@@ -54,6 +59,9 @@ class BackgroundInfo {
 
   /// Where this maker's own autostart switch is, in plain words; null when the maker has none known.
   final String? autostart;
+
+  /// Null where the device has no bubbles (before Android 11, or its maker left them out).
+  final BubbleAccess? bubbles;
 }
 
 class NativeBridge {
@@ -163,14 +171,31 @@ class NativeBridge {
   /// The panel under the menu-bar item, or the main window (sidebar and pages, resizable).
   Future<void> setLargeWindow(bool large) => _channel.invokeMethod('windowMode', {'large': large});
 
-  /// [kind] `sms` (the notification offers 回复) or `call` (接听, 挂断).
+  /// [kind] `sms` (the notification offers 回复) or `call` (接听, 挂断). [at]: when a text came, by
+  /// the phone. Android shows a conversation's texts in one notification, by `phone` and `address`
+  /// of [info] rather than by [id].
   Future<void> notify({
     required String id,
     required String kind,
     required String title,
     required String body,
     Map<String, String> info = const {},
-  }) => _channel.invokeMethod('notify', {'id': id, 'kind': kind, 'title': title, 'body': body, 'info': info});
+    DateTime? at,
+  }) => _channel.invokeMethod('notify', {'id': id, 'kind': kind, 'title': title, 'body': body, 'info': info,
+                                         'at': ?at?.millisecondsSinceEpoch});
+
+  /// The conversations [phone] has nothing unread in, each with the time of its last text: their
+  /// notifications go (Android; elsewhere each text's own stays until it is pressed).
+  Future<void> readOnPhone(String phone, Map<String, DateTime> upTo) async {
+    try {
+      await _channel.invokeMethod<void>('readOnPhone', {
+        'phone': phone,
+        'upTo': {for (final MapEntry(:key, :value) in upTo.entries) key: value.millisecondsSinceEpoch},
+      });
+    } on MissingPluginException {
+      // No notifications by conversation here.
+    }
+  }
 
   Future<void> withdraw(String id) => _channel.invokeMethod('unnotify', {'id': id});
 
@@ -216,6 +241,9 @@ class NativeBridge {
   /// The system's battery-optimisation list, where Link can be left out of it; false when nothing
   /// opened. Not the one-tap request: with FCM, Google Play does not allow it (docs/123).
   Future<bool> openBatterySettings() async => await _channel.invokeMethod<bool>('backgroundAsk') ?? false;
+
+  /// The system's page where the person lets Link's conversations be bubbles.
+  Future<void> openBubbleSettings() => _channel.invokeMethod('bubbleSettings');
 
   /// This app's page in the system settings (where makers keep their autostart switches).
   Future<void> openAppSettings() => _channel.invokeMethod('openAppSettings');

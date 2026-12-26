@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'src/app/background_care.dart';
+import 'src/app/bubble_relay.dart';
 import 'src/app/call_center.dart';
 import 'src/app/phones.dart';
 import 'src/app/push_registration.dart';
@@ -17,6 +18,7 @@ import 'src/protocol/identity.dart';
 import 'src/protocol/phone_link.dart';
 import 'src/protocol/store.dart';
 import 'src/ui/app.dart';
+import 'src/ui/bubble_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -57,6 +59,11 @@ Future<void> main() async {
   );
   await discovery.start();
   await phones.start();
+  if (can.bubbles) BubbleHost(phones, ground: (session) => bubbleGround(phones, session));
   runApp(RungicLinkApp(services: services));
   await native.showWindow();
 }
+
+/// A conversation in a system bubble (Android, Bubbles.kt), on an engine of its own.
+@pragma('vm:entry-point')
+void bubbleMain() => runApp(const BubbleApp());

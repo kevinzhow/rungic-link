@@ -50,11 +50,11 @@ class Services {
 /// light or dark look, Charcoal's app shell carrying the same tokens for the few Charcoal widgets
 /// left (text editing, tooltips).
 class RungicLinkApp extends StatelessWidget {
-  const RungicLinkApp({required this.services, this.home, super.key});
+  const RungicLinkApp({this.services, this.home, super.key}) : assert(services != null || home != null);
 
-  final Services services;
+  final Services? services;
 
-  /// Renders and tests: another first screen.
+  /// Another first screen (a bubble's, BubbleApp; renders and tests).
   final Widget? home;
 
   @override
@@ -65,7 +65,7 @@ class RungicLinkApp extends StatelessWidget {
     supportedLocales: const [Locale('zh', 'CN'), Locale('en', 'US')],
     locale: const Locale('zh', 'CN'),
     builder: (context, child) => RungicFrame(child: child ?? const SizedBox.shrink()),
-    home: home ?? LinkShell(services: services),
+    home: home ?? LinkShell(services: services!),
   );
 }
 

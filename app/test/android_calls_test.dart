@@ -34,8 +34,9 @@ void main() {
   // covers: desktop.rungic-link-android-client/E7
   test('Android shows calls through the system and cares for the background; the Mac and iPhone do not', () {
     const android = LinkCapabilities.android;
-    expect([android.systemCallUi, android.backgroundCare, android.pushes], [true, true, true]);
+    expect([android.systemCallUi, android.backgroundCare, android.pushes, android.bubbles], [true, true, true, true]);
     expect([LinkCapabilities.macos.backgroundCare, LinkCapabilities.ios.backgroundCare], [false, false]);
+    expect([LinkCapabilities.macos.bubbles, LinkCapabilities.ios.bubbles], [false, false]);
   });
 
   // covers: desktop.rungic-link-android-client/E7
@@ -132,6 +133,47 @@ void main() {
       await tester.pump();
       expect(find.text('已允许'), findsOneWidget);
       expect(find.text('自启动'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    // covers: desktop.rungic-link-android-client/E8
+    testWidgets('对话泡泡 says whether conversations may be bubbles and opens the system’s page; not there without bubbles', (tester) async {
+      tester.view.physicalSize = const Size(390, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final base = fakeServices(capabilities: LinkCapabilities.android);
+      info = {'batteryExempt': true, 'bubbles': 'none'};
+      methods = answerBackground(() => info);
+      final background = BackgroundCare(base.native);
+      addTearDown(background.dispose);
+      final services = Services(identity: base.identity, link: base.link, native: base.native, discovery: base.discovery,
+                                sms: base.sms, calls: base.calls, capabilities: LinkCapabilities.android, background: background);
+      await tester.pumpWidget(RungicLinkApp(services: services, home: SettingsPage(services: services)));
+      await tester.runAsync(settle);
+      await tester.pump();
+      final row = find.byKey(const ValueKey('bubbles'));
+      Finder says(String text) => find.descendant(of: row, matching: find.text(text));
+      expect(says('对话泡泡'), findsOneWidget);
+      expect(says('新短信在别的应用上面显示成圆形泡泡，点开就能看和回复'), findsOneWidget);
+      expect(says('去打开'), findsOneWidget);
+      await tester.tap(row);
+      await tester.runAsync(settle);
+      expect(methods, contains('bubbleSettings'));
+
+      for (final (state, text) in [('all', '已允许'), ('selected', '选定的会话'), ('off', '系统里关着')]) {
+        info = {'batteryExempt': true, 'bubbles': state};
+        await tester.runAsync(background.refresh);
+        await tester.pump();
+        expect(says(text), findsOneWidget, reason: state);
+      }
+
+      // Before Android 11, or where the maker left bubbles out.
+      info = {'batteryExempt': true, 'bubbles': null};
+      await tester.runAsync(background.refresh);
+      await tester.pump();
+      expect(find.text('后台运行'), findsOneWidget);
+      expect(row, findsNothing);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     });

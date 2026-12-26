@@ -62,6 +62,21 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- A conversation in a system bubble (Conversations, Bubbles): embedded in the bubble, one
+             document for each conversation, opened only by its notification. -->
+        <activity
+            android:name=".BubbleActivity"
+            android:exported="false"
+            android:allowEmbedded="true"
+            android:resizeableActivity="true"
+            android:documentLaunchMode="always"
+            android:taskAffinity=""
+            android:theme="@style/NormalTheme"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
+            android:hardwareAccelerated="true"
+            android:windowSoftInputMode="adjustResize">
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>
+        </activity>
         <!-- The presence notification and the process's life while a phone is paired; phoneCall is
              added only while a call is in progress here, microphone only while a call's audio runs
              (LinkService). -->
@@ -116,6 +131,10 @@
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
+        </intent>
+        <!-- Whether this device has the page 设置 › 对话泡泡 opens (Conversations.bubbles). -->
+        <intent>
+            <action android:name="android.settings.APP_NOTIFICATION_BUBBLE_SETTINGS"/>
         </intent>
     </queries>
 </manifest>
