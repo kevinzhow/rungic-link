@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:rungic_ui/rungic_ui.dart';
 
 import '../protocol/connection.dart';
+import '../protocol/models.dart';
 import '../protocol/pairing.dart';
 import '../protocol/phone_link.dart';
 import '../protocol/store.dart';
@@ -13,23 +14,27 @@ import '../protocol/wire.dart';
 import 'app.dart';
 
 /// Pairing (docs/123 §4): pick the phone (found on the LAN, or by address), compare six digits,
-/// wait for the phone's “一致”. One primary action per step.
+/// wait for the phone's “一致”. One primary action per step. An address typed without a port may be a
+/// host with several phones: then a list of them comes first.
 ///
 /// [adding]: 添加手机 from the phone menu (docs/123 “几台手机”), beside the phone in use, which
 /// stays connected: titled 添加手机 with 取消, the phones already paired listed as 已添加 and not
 /// offered. [onDone]: paired, or 取消.
 class PairPage extends StatefulWidget {
-  const PairPage({required this.services, this.adding = false, this.onDone, super.key});
+  const PairPage({required this.services, this.adding = false, this.onDone, this.port = defaultPort, super.key});
 
   final Services services;
   final bool adding;
   final VoidCallback? onDone;
 
+  /// Where an address typed without a port is asked; tests have their gateway on a free one.
+  final int port;
+
   @override
   State<PairPage> createState() => _PairPageState();
 }
 
-enum _Step { choose, connecting, compare, waiting }
+enum _Step { choose, list, connecting, compare, waiting }
 
 class _PairPageState extends State<PairPage> {
   final _address = TextEditingController();
@@ -37,6 +42,10 @@ class _PairPageState extends State<PairPage> {
   PendingPairing? _pending;
   String? _problem;
   bool _typing = false;
+
+  /// The host typed and its phones, while there are several to pick from.
+  String _host = '';
+  List<HostPhone> _phones = const [];
 
   @override
   void dispose() {
@@ -50,39 +59,76 @@ class _PairPageState extends State<PairPage> {
   /// A pairing is under way from connecting until it ends (Phones.pairing).
   set _underWay(bool on) => widget.services.phones.pairing = on;
 
-  /// What was typed (§2): used as typed, nothing else is tried.
-  Endpoint? _typed() {
-    final address = typedAddress(_address.text);
-    if (address == null) return null;
-    return Endpoint(address.host, address.port ?? defaultPort, route: address.route);
-  }
+  /// Where a phone is picked: the host's list while there is one.
+  _Step get _picking => _phones.isEmpty ? _Step.choose : _Step.list;
 
-  Future<void> _start(Endpoint endpoint) async {
+  void _connecting() {
+    _underWay = true;
     setState(() {
       _step = _Step.connecting;
       _problem = null;
     });
-    _underWay = true;
+  }
+
+  void _failed(Object error) {
+    _underWay = false;
+    setState(() {
+      _step = _picking;
+      _problem = pairingProblem(error);
+    });
+  }
+
+  /// What was typed (§2): used as typed, nothing else is tried. With a port it is that phone; without
+  /// one its host is asked for its phones first, and the person picks when there are several (§4).
+  Future<void> _connect(PhoneAddress address) async {
+    if (address.port case final port?) return _start(Endpoint(address.host, port, route: address.route));
+    final endpoint = Endpoint(address.host, widget.port, route: address.route);
+    _connecting();
+    final List<HostPhone> phones;
+    try {
+      phones = await phonesAt(endpoint, widget.services.identity);
+    } on Object catch (error) {
+      if (mounted) _failed(error);
+      return;
+    }
+    if (!mounted) return;
+    switch (phones) {
+      case []:
+        return _start(endpoint);
+      case [final only]:
+        return _start(Endpoint(address.host, only.port, route: address.route), phoneId: only.phoneId);
+      default:
+        _underWay = false;
+        setState(() {
+          _step = _Step.list;
+          _host = address.host;
+          _phones = phones;
+        });
+    }
+  }
+
+  /// Back from the host's list to the address.
+  void _leaveList() => setState(() {
+    _step = _Step.choose;
+    _phones = const [];
+    _problem = null;
+  });
+
+  /// [phoneId]: the phone picked from its host's list; another one there is not paired with.
+  Future<void> _start(Endpoint endpoint, {String? phoneId}) async {
+    _connecting();
     try {
       final pending = await PendingPairing.start(endpoint, widget.services.identity,
-          name: await _computerName(), platform: widget.services.capabilities.platform);
+          expect: phoneId, name: await _computerName(), platform: widget.services.capabilities.platform);
+      if (!mounted) return pending.cancel();             // the page was left: nobody here to compare
       _pending = pending;
       unawaited(pending.ended.then((error) {
-        if (mounted && identical(_pending, pending) && _step != _Step.choose && error != null) {
-          _underWay = false;
-          setState(() {
-            _step = _Step.choose;
-            _problem = pairingProblem(error);
-          });
-        }
+        final open = _step == _Step.compare || _step == _Step.waiting;
+        if (mounted && identical(_pending, pending) && open && error != null) _failed(error);
       }));
       setState(() => _step = _Step.compare);
     } on Object catch (error) {
-      _underWay = false;
-      setState(() {
-        _step = _Step.choose;
-        _problem = pairingProblem(error);
-      });
+      if (mounted) _failed(error);
     }
   }
 
@@ -96,12 +142,7 @@ class _PairPageState extends State<PairPage> {
       _underWay = false;                                 // the link's own service takes over
       widget.onDone?.call();
     } on Object catch (error) {
-      if (!mounted) return;
-      _underWay = false;
-      setState(() {
-        _step = _Step.choose;
-        _problem = pairingProblem(error);
-      });
+      if (mounted) _failed(error);
     }
   }
 
@@ -109,7 +150,7 @@ class _PairPageState extends State<PairPage> {
     _pending?.cancel();
     _pending = null;
     _underWay = false;
-    setState(() => _step = _Step.choose);
+    setState(() => _step = _picking);
   }
 
   /// The name the phone shows for this device (§4 pair.begin): Android's device name, else the
@@ -125,41 +166,89 @@ class _PairPageState extends State<PairPage> {
   /// At any width one column, no wider than a form reads well (a phone's whole width, centred in a
   /// wider window).
   @override
-  Widget build(BuildContext context) => Align(
-    alignment: Alignment.topCenter,
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: RungicTokens.formWidth),
-      child: _page(context),
+  Widget build(BuildContext context) => PopScope(
+    // The system's back leaves the host's list first.
+    canPop: _step != _Step.list,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop && _step == _Step.list) _leaveList();
+    },
+    child: Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: RungicTokens.formWidth),
+        child: _page(context),
+      ),
     ),
   );
 
   Widget _page(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      RPageHeader(
-        title: widget.adding ? '添加手机' : '连接手机',
-        actions: [
-          if (widget.adding && _step == _Step.choose) RPillButton(label: '取消', compact: true, onPressed: widget.onDone),
-        ],
-      ),
+      if (_step == _Step.list)
+        RPageHeader(
+          title: '$_host 上的手机',
+          leading: RIconButton(icon: 'back', label: '返回填地址', onPressed: _leaveList),
+        )
+      else
+        RPageHeader(
+          title: widget.adding ? '添加手机' : '连接手机',
+          actions: [
+            if (widget.adding && _step == _Step.choose) RPillButton(label: '取消', compact: true, onPressed: widget.onDone),
+          ],
+        ),
       Expanded(
         child: switch (_step) {
           _Step.connecting => const REmptyState(busy: true, message: '正在连接手机…'),
           _Step.waiting => _waiting(context),
           _ => SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(RungicTokens.groupMargin, 0, RungicTokens.groupMargin, RungicTokens.spaceXl),
-            child: _step == _Step.compare ? _compare(context) : _choose(context),
+            child: switch (_step) {
+              _Step.compare => _compare(context),
+              _Step.list => _list(),
+              _ => _choose(context),
+            },
           ),
         },
       ),
     ],
   );
 
+  /// The phones on the host typed, by port as its gateway lists them. Two by one name show their ports.
+  Widget _list() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      if (_problem case final problem?) ...[
+        RNotice(problem, tone: RTone.negative),
+        const SizedBox(height: RungicTokens.spaceS),
+      ],
+      RListGroup(children: [
+        for (final phone in _phones) _listed(phone, Endpoint(_host, phone.port)),
+      ]),
+    ],
+  );
+
+  Widget _listed(HostPhone phone, Endpoint endpoint) {
+    final name = phoneName(phone.name);
+    final paired = widget.services.phones.byId(phone.phoneId) != null;
+    final free = phone.connected && !paired;
+    return RListRow(
+      key: ValueKey('host-phone-${phone.phoneId}'),
+      title: name,
+      titleMaxLines: 2,
+      subtitle: _phones.where((p) => phoneName(p.name) == name).length > 1 ? '$endpoint' : null,
+      leading: const RIcon('phone', size: RungicTokens.iconL),
+      value: paired ? '已添加' : free ? null : '没连着网关',
+      accessory: free ? RAccessory.chevron : RAccessory.none,
+      enabled: free,
+      onTap: free ? () => _start(endpoint, phoneId: phone.phoneId) : null,
+    );
+  }
+
   Widget _choose(BuildContext context) => ValueListenableBuilder<List<PhoneAdvert>>(
     valueListenable: widget.services.discovery.adverts,
     builder: (context, adverts, _) {
       final typing = _typing || adverts.isEmpty;
-      final typed = _typed();
+      final typed = typedAddress(_address.text);
       // Phones already paired here (by the id their adverts carry, §2): listed, not offered again.
       final paired = {for (final s in widget.services.phones.sessions) ?s.link.phone?.idPrefix};
       return Column(
@@ -219,10 +308,10 @@ class _PairPageState extends State<PairPage> {
               placeholder: '例如 192.168.1.20、[fd00::20] 或手机的主机名',
               inputFormatters: [FilteringTextInputFormatter.deny(RegExp(r'\s'))],
               onChanged: (_) => setState(() {}),
-              onSubmitted: (_) => typed == null ? null : _start(typed),
+              onSubmitted: (_) => typed == null ? null : _connect(typed),
             ),
             const SizedBox(height: RungicTokens.spaceM),
-            RPrimaryButton(label: '连接', expand: true, onPressed: typed == null ? null : () => _start(typed)),
+            RPrimaryButton(label: '连接', expand: true, onPressed: typed == null ? null : () => _connect(typed)),
           ] else
             Align(
               alignment: Alignment.centerLeft,
