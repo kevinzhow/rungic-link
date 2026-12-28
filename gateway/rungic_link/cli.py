@@ -3,6 +3,8 @@
 
   rungic-link run [--listen ADDR] [--port N] [--name NAME]   what rungic-link.service runs
   rungic-link pair             pairing mode: shows each computer's name and six digits, asks y/n
+  rungic-link confirm DIGITS   一致 for the computer waiting to pair now, when the phone's screen is out of reach:
+                               the six digits as that computer shows them
   rungic-link peers            the paired computers
   rungic-link forget ID        remove a computer (an id prefix) and cut its connections
   rungic-link allow ID GRANT   allow a paired computer one more thing (android: Android's own screen)
@@ -123,6 +125,24 @@ def pair(paths, ask=input):
             print(GONE, flush=True)
 
 
+def confirm(paths, digits):
+    control = connect(paths)
+    if control is None:
+        return 1
+    reply = control.request('confirm-code', code=''.join(digits).replace(' ', ''))
+    if not reply.get('ok'):
+        failure = reply['error']
+        print(CONFIRM_FAILURES.get(failure['code'], failure['message']), file=sys.stderr)
+        return 1
+    print(f'数字一致，已确认：{reply["name"]}（{reply["computerId"][:16]}）。')
+    return 0
+
+
+CONFIRM_FAILURES = {
+    'invalid': '要六位数字，照电脑上显示的写。',
+    'not_found': '现在没有电脑在等配对。请在电脑上重新发起。',
+    'rejected': '数字和等着配对的那台不一样，没有确认。',
+}
 GONE = '这次配对已经断开，不用回答；等电脑重新发起。'
 
 
@@ -207,6 +227,8 @@ def main(argv=None):
     run.add_argument('--name')
     run.add_argument('--verbose', action='store_true')
     commands.add_parser('pair')
+    confirming = commands.add_parser('confirm')
+    confirming.add_argument('digits', nargs='+')
     commands.add_parser('peers')
     commands.add_parser('status')
     sampling = commands.add_parser('audio')
@@ -231,6 +253,8 @@ def main(argv=None):
     try:
         if args.command == 'pair':
             return pair(paths)
+        if args.command == 'confirm':
+            return confirm(paths, args.digits)
         if args.command == 'peers':
             return peers(paths)
         if args.command == 'forget':

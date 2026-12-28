@@ -5,7 +5,7 @@ import org.json.JSONObject
 /**
  * Always-open pairing (Kevin 2026-12-23, A; docs/129 §3.4): while the 网关连接 is up a Rungic Link
  * computer may ask to pair at any time; the gateway sends `confirm` with the six digits and nothing
- * pairs without 一致 on this phone. One request at a time, 60 s each; after three 不一致 / timeouts in a
+ * pairs without 一致 on this phone. One request at a time, 10 min each; after three 不一致 / timeouts in a
  * row the gateway pauses taking them for 10 minutes (`pairing` paused until …), until that runs out
  * or 恢复配对 (link.pair.resume).
  *
@@ -21,9 +21,9 @@ class PairingDesk(private val clock: () -> Long = System::currentTimeMillis) {
         PAIRED("paired"),
         /** 不一致 here. */
         DECLINED("declined"),
-        /** The gateway's `failed`: the computer's 不一致, its giving up, the gateway's 60 s; or link.confirm refused. */
+        /** The gateway's `failed`: the computer's 不一致, its giving up, the gateway's time limit; or link.confirm refused. */
         FAILED("failed"),
-        /** Nothing ended it within 60 s here (and a little more). */
+        /** Nothing ended it in time here (and a little more). */
         TIMEOUT("timeout"),
         /** The 网关连接 went (or was replaced) while it waited. */
         DROPPED("dropped"),
@@ -201,7 +201,7 @@ class PairingDesk(private val clock: () -> Long = System::currentTimeMillis) {
 
     companion object {
         /** The gateway waits this long for 一致 (docs/129 §3.4). */
-        const val REQUEST_MS = 60_000L
+        const val REQUEST_MS = 600_000L
         /** On top, before it is given up here: the gateway's `failed` normally comes first. */
         const val GRACE_MS = 5_000L
         private val CODE = Regex("\\d{6}")

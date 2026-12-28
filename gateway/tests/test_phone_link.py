@@ -635,7 +635,7 @@ def test_link_pairs_any_time_and_the_phone_shows_the_digits(home):
         shown, = events_of(helper, 'confirm')
         assert paired['code'] == shown['code'] and paired['grants'] == ['sms', 'calls']
         assert shown['name'] == 'host-a' and shown['grants'] == ['sms', 'calls', 'android']
-        assert before + 55_000 <= shown['expires'] <= time.time() * 1000 + 60_000     # 60 s to say 一致
+        assert before + 595_000 <= shown['expires'] <= time.time() * 1000 + 600_000     # 10 min to say 一致
         assert wait_for(lambda: events_of(helper, 'paired'))
         # an older helper's 配对新设备 page still asks for link.pair / link.pair.stop: harmless
         assert helper.request('link.pair')['pairing'] == {'state': 'open'}

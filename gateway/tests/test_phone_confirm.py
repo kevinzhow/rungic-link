@@ -4,6 +4,7 @@ with the gateway beside it and is only the Confirmer of a computer's pairing and
 services stay this gateway's own local backends: no data connections, no token, nothing about it to Link.
 The helper is test_phone_link.py's stand-in; the phone's pairing page is the real one's gateway side
 (pairing_page.PairingMode on the control socket)."""
+import contextlib
 import json
 import os
 import ssl
@@ -20,7 +21,7 @@ import pytest
 import test_phone_link as support
 from test_phone_link import Helper, Running, confirm_on, events_of, wait_for
 
-from rungic_link import pairing, pairing_page, phone_link, protocol  # noqa: E402
+from rungic_link import cli, pairing, pairing_page, phone_link, protocol  # noqa: E402
 from rungic_link.client import Client, LinkFailure  # noqa: E402
 from rungic_link.gateway import Backends, Gateway, from_settings  # noqa: E402
 from rungic_link.identity import Paths  # noqa: E402
@@ -320,3 +321,81 @@ def test_the_phones_unit_turns_it_on_and_the_two_modes_exclude_each_other(home, 
     monkeypatch.setenv('RUNGIC_PHONE_LINK', str(root / 'phone'))
     with pytest.raises(RuntimeError):
         from_settings(paths, host='127.0.0.1', port=0, sources=[])
+
+
+def pairing_in_background(root, running, name='host-a'):
+    """A computer that has said 一致 itself and waits for the phone: (its digits, its results)."""
+    digits, results = [], []
+
+    def run():
+        try:
+            results.append(Client(root / name).pair(running.where, name, confirm=lambda code, info: digits.append(code) or True))
+        except LinkFailure as e:
+            results.append(e)
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    assert wait_for(lambda: digits)
+    return digits[0], results, thread
+
+
+@pytest.mark.parametrize('shown_by', ['the helper', 'the page'])
+def test_the_computers_digits_confirm_it_without_the_screen(home, shown_by, capsys):
+    """`rungic-link confirm`: only the waiting computer's own digits do it, whoever shows the request."""
+    root, paths = home
+    with Running(make_gateway(paths)) as running:
+        helper, _, _ = registered(root, paths, running)
+        line, _ = connect(helper)
+        assert cli.confirm(paths, ['123456']) == 1                   # nobody is waiting
+        assert '没有电脑在等配对' in capsys.readouterr().err
+        page = Page(paths, accept=None) if shown_by == 'the page' else None
+        code, results, thread = pairing_in_background(root, running)
+        assert cli.confirm(paths, [f'{(int(code) + 1) % 1000000:06d}']) == 1
+        assert '不一样' in capsys.readouterr().err and not results and running.gateway.store.all() == []
+        assert cli.confirm(paths, ['12345']) == 1
+        assert '六位' in capsys.readouterr().err
+        assert cli.confirm(paths, [code[:3], code[3:]]) == 0         # as the computer shows them: 123 456
+        assert 'host-a' in capsys.readouterr().out
+        thread.join(10)
+        assert results[0]['code'] == code
+        assert [p['name'] for p in running.gateway.store.all()] == ['host-a']
+        if page:
+            page.close(running.gateway)
+        line.close()
+
+
+def test_a_registering_helper_is_not_confirmed_by_digits(home, capsys):
+    """登记 gives the phone's 一致 away: only the page itself answers it."""
+    root, paths = home
+    with Running(make_gateway(paths)) as running:
+        page = Page(paths, accept=None)
+        helper = Helper(root / 'helper', running.where, token=None)
+
+        def register():
+            with contextlib.suppress(ConnectionError):               # refused below: told so, or just closed
+                helper.register()
+        thread = threading.Thread(target=register, daemon=True)
+        thread.start()
+        assert wait_for(lambda: page.of('confirm'))
+        shown, = page.of('confirm')
+        assert cli.confirm(paths, [shown['code']]) == 1
+        page.mode.answer(shown['request'], False, [])
+        thread.join(10)
+        page.close(running.gateway)
+
+
+def test_a_connection_without_digits_is_dropped_before_the_ten_minutes(home, monkeypatch):
+    root, paths = home
+    monkeypatch.setattr(pairing, 'IDLE_S', 0.5)
+    with Running(make_gateway(paths)) as running:
+        assert running.gateway.pair_timeout == 600
+        sock = negotiated_socket(running.where, protocol.ALPN_PAIR)
+        sock.settimeout(5)
+        assert sock.recv(1) == b''
+        sock.close()
+
+
+def negotiated_socket(where, alpn):
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.check_hostname, context.verify_mode = False, ssl.CERT_NONE
+    context.set_alpn_protocols([alpn])
+    return context.wrap_socket(socket.create_connection(where, timeout=5))

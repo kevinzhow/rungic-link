@@ -21,7 +21,7 @@ import 'wire.dart';
 const _label = 'rungic-link-pair-v1';
 
 /// How long the phone waits for both people (§4 step 7), and a little more for the answer.
-const confirmTimeout = Duration(seconds: 130);
+const confirmTimeout = Duration(minutes: 10, seconds: 10);
 
 /// §4 step 5. Ids are the 32-byte digests, nonces 32 raw bytes.
 String pairCode(List<int> phoneId, List<int> computerId, List<int> phoneNonce, List<int> computerNonce) {

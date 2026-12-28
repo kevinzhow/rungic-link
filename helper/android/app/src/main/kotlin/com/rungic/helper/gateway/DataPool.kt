@@ -150,8 +150,8 @@ class DataPool(
                 log("data connection turned down: ${line?.take(120) ?: "closed at once"}")
                 synchronized(lock) { failures++ }
             }
+            fill() // first: closing may wait for the other side's close_notify, as long as the read above
             connection.close()
-            fill()
             return
         }
         fill() // a used one is replaced at once

@@ -358,7 +358,7 @@ void main() {
       final native = await pumpHelper(tester, pairingWith(pairingAt(request: macRequest)));
       await settle(tester);
       for (final (end, text) in [
-        ('timeout', '没配对「我的 MacBook」：60 秒内没点「一致」。'),
+        ('timeout', '没配对「我的 MacBook」：没有及时点「一致」。'),
         ('dropped', '没配对「我的 MacBook」：和 host-a 的网关连接断了。'),
         ('failed', '没配对「我的 MacBook」：可以在 Rungic Link 里再试一次。'),
       ]) {

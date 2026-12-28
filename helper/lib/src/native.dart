@@ -523,7 +523,7 @@ class PairRequest {
 }
 
 /// How the last request ended: paired, declined (不一致 here), failed (on the computer's side or the
-/// gateway's 60 s), timeout (nothing within 60 s here), dropped (the gateway went away meanwhile).
+/// gateway's time limit), timeout (nothing in time here), dropped (the gateway went away meanwhile).
 class PairOutcome {
   const PairOutcome(this.end, {this.name = ''});
 

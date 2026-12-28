@@ -307,7 +307,7 @@ class GatewayLinkTest {
         val control = Control()
         val recorder = Recorder()
         val gw = gateway(control)
-        val link = link(gw, recorder, timing = LinkTiming(dataIdleMs = 2000))   // longer than two dials take on a busy CI machine
+        val link = link(gw, recorder, timing = LinkTiming(dataIdleMs = 400))
         assertTrue(connected(recorder))
         val first = gw.next(ALPN_DATA)!!
         assertNull("closed by the helper once idle", LineChannel.readRaw(first.socket.inputStream, 100))

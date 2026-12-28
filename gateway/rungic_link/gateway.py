@@ -277,6 +277,21 @@ class Gateway:
     def pairing_open(self):
         return self.confirmer is not None or (self.phone is not None and self.phone.pairing_open())
 
+    def confirm_code(self, code):
+        """`rungic-link confirm`: say “一致” to the pairing waiting now, for whoever cannot touch the phone's
+        screen. Only the digits the computer shows do it; wrong ones leave the request waiting."""
+        if not isinstance(code, str) or len(code) != 6 or not (code.isascii() and code.isdigit()):
+            raise LinkError('invalid', 'the code is six digits')
+        helper = getattr(self.phone and self.phone.control, 'confirmer', None)
+        shown = [c for c in (self.confirmer, helper) if c is not None and c.pending]
+        if not shown:
+            raise LinkError('not_found', 'no computer is waiting to pair')
+        for confirmer in shown:
+            request = confirmer.confirm_code(code)
+            if request is not None:
+                return request
+        raise LinkError('rejected', 'the computer waiting to pair shows other digits')
+
     def paired(self, der, name, platform, grants):
         peer = self.store.add(der, name, platform, grants)
         self.action(peer, 'pair', grants=grants)
@@ -650,6 +665,10 @@ class Gateway:
                         if not confirmer.answer(frame.get('request'), frame.get('accept') is True, frame.get('grants')):
                             # Answered too late: that computer left, timed out or started again.
                             await write({'event': 'gone', 'request': frame.get('request')})
+                    elif op == 'confirm-code':
+                        request = self.confirm_code(frame.get('code'))
+                        self.action({'name': request.name, 'id': request.computer_id}, 'pair-confirm', by='code')
+                        await write(ok(request_id, name=request.name, platform=request.platform, computerId=request.computer_id))
                     elif self.phone is not None and op in self.phone.control_ops:
                         await self.phone.control_op(request_id, op, frame, write)
                     else:

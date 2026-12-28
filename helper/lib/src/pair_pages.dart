@@ -117,7 +117,7 @@ class PairPage extends StatelessWidget {
         else
           HelperStep(2, '地址填 ${p.address ?? gw}', detail: '电脑和 $gw 在同一个组网（VPN）里时，也可以填 $gw 的组网名'),
         const HelperStep(3, '这台手机马上弹出 6 位数字，和 Rungic Link 上的一样就点「一致」',
-            detail: '60 秒内没点就作废；锁着屏时，点「一致」要先解锁'),
+            detail: '10 分钟内没点就作废；锁着屏时，点「一致」要先解锁'),
         const SizedBox(height: RungicTokens.spaceS),
         RListGroup(children: [state]),
         const SizedBox(height: RungicTokens.spaceS),
@@ -212,7 +212,7 @@ class _PairConfirmPageState extends State<PairConfirmPage> {
           ),
       ]),
     ];
-    final note = helperNote('60 秒内没点就作废。锁着屏时，点「一致」要先解锁；点「不一致」不用。');
+    final note = helperNote('10 分钟内没点就作废。锁着屏时，点「一致」要先解锁；点「不一致」不用。');
     final yes = RPrimaryButton(
       label: '一致',
       expand: true,
@@ -255,7 +255,7 @@ class _PairConfirmPageState extends State<PairConfirmPage> {
     final (String text, RTone tone) = switch (o?.end) {
       'paired' => ('配对好了：$who能${p.local ? '' : '经 $gw '}用这台手机了。', RTone.positive),
       'declined' => ('没配对$who：数字不一样。', RTone.attention),
-      'timeout' => ('没配对$who：60 秒内没点「一致」。', RTone.attention),
+      'timeout' => ('没配对$who：没有及时点「一致」。', RTone.attention),
       'dropped' => (p.local ? '没配对$who：和网关的连接断了。' : '没配对$who：和 $gw 的网关连接断了。', RTone.negative),
       null => ('这次配对已经结束。', RTone.plain),
       _ => ('没配对$who：可以在 Rungic Link 里再试一次。', RTone.attention),

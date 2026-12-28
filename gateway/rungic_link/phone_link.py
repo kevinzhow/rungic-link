@@ -75,7 +75,8 @@ OPEN_WAIT_S, STREAM_WAIT_S = 3.0, 5.0
 IDLE_WANTED = 2
 # A computer's pairing waits this long for 一致 on the phone; PAIR_FAILS 不一致 / timeouts in a row pause
 # pairing for PAIR_PAUSE_S (docs/123 §10: Link says “10 分钟后再试” for `busy` “too many …”).
-PAIR_WAIT_S, PAIR_FAILS, PAIR_PAUSE_S = 60.0, 3, 600.0
+PAIR_WAIT_S, PAIR_FAILS, PAIR_PAUSE_S = float(pairing.TIMEOUT_S), 3, 600.0
+REGISTER_S = 120.0           # 登记: both sides' answers, from register.begin (the helper waits as long)
 CONTROL_OPS = ('phone.status', 'phone.register', 'phone.answer', 'phone.forget')
 
 
@@ -310,12 +311,12 @@ class PhoneLink:
     """`services_socket` and `token_file` None: confirm only (the module's RUNGIC_PHONE_CONFIRM)."""
 
     def __init__(self, gateway, folder, services_socket=None, token_file=None, *, ping_after=PING_AFTER_S,
-                 dead_after=DEAD_AFTER_S, register_timeout=pairing.TIMEOUT_S, open_wait=OPEN_WAIT_S,
+                 dead_after=DEAD_AFTER_S, register_timeout=REGISTER_S, open_wait=OPEN_WAIT_S,
                  stream_wait=STREAM_WAIT_S, hello_timeout=15.0, pair_wait=PAIR_WAIT_S, pair_pause=PAIR_PAUSE_S):
         self.gateway = gateway
         self.confirm_only = services_socket is None
         self.pair_wait = pair_wait
-        if not self.confirm_only:       # there the phone's own pairing page keeps its 120 s
+        if not self.confirm_only:       # there the phone's own pairing page keeps its own
             gateway.pair_timeout = min(gateway.pair_timeout, pair_wait)
         self.pair_pause = pair_pause
         self.pair_failures = 0          # 不一致 / timeouts in a row
