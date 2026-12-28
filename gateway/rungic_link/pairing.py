@@ -4,7 +4,7 @@
 The computer commits to its nonce (pair.begin: SHA-256(nM)), learns the phone's (nP), then reveals
 nM (pair.reveal). Both sides show code = uint32_be(SHA-256("rungic-link-pair-v1" ‖ phoneId ‖ macId ‖
 nP ‖ nM)[0..4]) mod 1000000; the phone writes peers.json only after both people confirmed (the phone's
-Confirmer and the computer's pair.confirm), within 120 s of pair.begin. Three failures from one source
+Confirmer and the computer's pair.confirm), within 10 minutes of the digits appearing. Three failures from one source
 within 10 minutes pause pairing from that source for 10 minutes.
 
 One pairing at a time: a pair.begin from another computer is told `busy`, but a newer pair.begin
@@ -16,8 +16,8 @@ pair.reveal (before or after its pair.confirm) ends its request at once.
 The phone-side confirmation is a Confirmer: gateway.py's control socket hands it to whoever holds
 pairing mode there, the 连接电脑 page of the Agent app's settings (pairing_page.py) or the
 `rungic-link pair` command line, without touching this module. In 网关模式 (docs/123 §10) the
-phone's helper is the Confirmer whenever it is connected (phone_link.py); `rungic-link pair` comes
-first while it is open.
+phone's helper is the Confirmer whenever it is connected (phone_link.py), and so is the helper on the
+phone the gateway itself runs on (§10a); pairing mode on the control socket comes first while it is open.
 """
 import asyncio
 import base64
@@ -32,7 +32,8 @@ from .identity import cert_id, check_certificate
 from .protocol import FramingError, LinkError, check_request, error, ok, read_frame
 
 LABEL = b'rungic-link-pair-v1'
-TIMEOUT_S = 120
+# How long the two people have once the digits are up, and how long a connection may take before that.
+TIMEOUT_S, IDLE_S = 600, 120
 LOCK_FAILURES, LOCK_WINDOW_S, LOCK_PAUSE_S = 3, 600, 600
 # Why a pairing the phone showed ended without pairing (Confirmer.finished): the phone said “不一致”;
 # nobody confirmed within TIMEOUT_S; the computer went away (its own “不一致”, or its connection
@@ -104,10 +105,22 @@ class PairingRequest:
 class Confirmer:
     """The phone-side confirmation UI. confirm() shows the request and returns the grants the person
     left ticked when they pressed “一致”, or None for “不一致” (it may be cancelled on timeout or when
-    the computer goes away: then nothing it returns is used)."""
+    the computer goes away: then nothing it returns is used). `timeout`: how long it gets when that is
+    less than the gateway's pair_timeout."""
+    timeout = TIMEOUT_S
+
+    pending = {}             # request number -> (future, PairingRequest), for those that show several
 
     async def confirm(self, request):
         raise NotImplementedError
+
+    def confirm_code(self, code):
+        """“一致” from someone who read the digits off the computer (`rungic-link confirm`): the request
+        showing exactly these, or None."""
+        for number_, (future, request) in list(self.pending.items()):
+            if not future.done() and request.grants and hmac.compare_digest(request.code, code):
+                return request if self.answer(number_, True, None) else None
+        return None
 
     def finished(self, request, paired, reason=None):
         """The pairing `request` ended: paired, or not and `reason` says why (one of ENDINGS)."""
@@ -167,7 +180,7 @@ async def serve(gateway, reader, write, source):
     state = {}                 # name, platform, der, computer, commit, n_p, then code and decision
     decision = frame_task = claim = None
     superseded = loop.create_future()
-    deadline = loop.time() + gateway.pair_timeout     # an idle probe is not kept open either
+    deadline = loop.time() + min(gateway.pair_timeout, IDLE_S)     # an idle probe is not kept open
     shown = succeeded = False
     reason = 'left'            # how a shown request ends unless something else is known (ENDINGS)
 
@@ -196,7 +209,7 @@ async def serve(gateway, reader, write, source):
             if not done and not state:
                 return
             if not done or (decision in done and outcome(decision) is None):
-                # §4 step 7: the phone said “不一致”, or 120 s passed: rejected, and the connection ends.
+                # §4 step 7: the phone said “不一致”, or the time is up: rejected, and the connection ends.
                 reason = 'timeout' if not done else 'rejected'
                 await write(error(None, 'rejected', 'pairing timed out' if not done else 'rejected on the phone'))
                 return
@@ -236,7 +249,6 @@ async def serve(gateway, reader, write, source):
                     n_p = secrets.token_bytes(32)
                     state.update(name=name, platform=platform, der=der, computer=computer, commit=commit, n_p=n_p,
                                  confirmer=confirmer)
-                    deadline = loop.time() + gateway.pair_timeout
                     await write(ok(request_id, nonce=n_p.hex()))
                 elif op == 'pair.reveal':
                     if not state or 'code' in state:
@@ -252,6 +264,7 @@ async def serve(gateway, reader, write, source):
                     state['request'] = request
                     decision = asyncio.ensure_future(state['confirmer'].confirm(request))
                     shown = True
+                    deadline = loop.time() + min(gateway.pair_timeout, state['confirmer'].timeout)
                     await write(ok(request_id))
                 elif op == 'pair.confirm':
                     if decision is None:

@@ -56,13 +56,13 @@
 
 帧格式同 §5（每行一个 JSON）。电脑是发起方。配对过程中电脑接受任意服务端证书，但记下其 `id`；电脑在 `pair.begin` 里附上自己证书的 DER，手机由此得到电脑的 `id`。电脑此时并未证明持有私钥，但之后的每条连接都要用该证书完成 TLS 客户端认证，中间人换掉证书会让 6 位数字对不上，原样转发则之后无法冒充。
 
-1. 电脑 → `{"id":1,"op":"info"}`；手机 → `{"id":1,"ok":true,"v":1,"product":"rungic-link","name":"G100","phoneId":"<id>","pairing":true}`。`pairing` 表示手机此刻是否在“连接电脑”界面。只探测时到此关闭。
+1. 电脑 → `{"id":1,"op":"info"}`；手机 → `{"id":1,"ok":true,"v":1,"product":"rungic-link","name":"G100","phoneId":"<id>","pairing":true}`。`pairing` 表示手机此刻是否收配对：在“连接电脑”界面，或 Rungic 助手连着（§10a）。只探测时到此关闭。
 2. 电脑生成 32 字节随机数 `nM`，发 `{"id":2,"op":"pair.begin","name":"Kevin 的 MacBook","platform":"macos","cert":"<base64 证书 DER>","commit":"<hex SHA-256(nM)>"}`。手机不在“连接电脑”界面时回 `code: not_pairing`。
 3. 手机生成 32 字节随机数 `nP`，回 `{"id":2,"ok":true,"nonce":"<hex nP>"}`。
 4. 电脑发 `{"id":3,"op":"pair.reveal","nonce":"<hex nM>"}`。手机核对 `SHA-256(nM)` 等于第 2 步的 `commit`，不等则回 `code: bad_commit` 并结束。
 5. 两端各自计算 6 位数字：`code = uint32_be(SHA-256("rungic-link-pair-v1" ‖ phoneId ‖ macId ‖ nP ‖ nM)[0..4]) mod 1000000`，左补零。`phoneId`、`macId` 为 32 字节原始摘要，`‖` 为字节拼接。两端同时显示。
-6. 手机上显示电脑名称、6 位数字和可勾选的能力（短信、电话、远程桌面默认勾选；Android 画面不默认勾选，见 §5.4；相册第二期），用户核对一致后点“一致”。电脑上用户也点“一致”，电脑发 `{"id":4,"op":"pair.confirm"}`。
-7. 手机在**两边都确认后**写入 `peers.json`，回 `{"id":4,"ok":true,"grants":["sms","calls","desktop"]}`。任一边取消（手机点“不一致”或超时 120 秒），手机回 `code: rejected` 并关闭。电脑收到成功后保存手机 `id` 与本次地址。
+6. 手机上显示电脑名称、6 位数字和可勾选的能力（短信、电话、远程桌面、Android 画面都默认勾选，不要的取消，见 §5.4；相册第二期），用户核对一致后点“一致”。电脑上用户也点“一致”，电脑发 `{"id":4,"op":"pair.confirm"}`。
+7. 手机在**两边都确认后**写入 `peers.json`，回 `{"id":4,"ok":true,"grants":["sms","calls","desktop"]}`。任一边取消（手机点“不一致”或 10 分钟没点），手机回 `code: rejected` 并关闭。电脑收到成功后保存手机 `id` 与本次地址。
 
 能提供的能力由网关定（`gateway.offered_grants`）：网关所在的电脑没装 `rungic-remote`（没有 Linux 桌面可看）时，配对不列出“远程桌面”，`pair.confirm` 回的 `grants` 里也没有它。网关模式（§10）就是这样。
 
@@ -119,7 +119,7 @@
 - 每块屏要它自己的能力：`desktop` 屏要 `desktop`，`android` 屏要 `android`。`desktop.*` 请求有其中一个就收；`desktop.session`、`rl-rdp/1` 再按所要的 `screen` 核对（以前 `desktop.*` 和 `rl-rdp/1` 一律要 `desktop`，只允许 Android 画面的电脑打不开 Android 画面）。
 - `desktop.screens` 只列这台电脑能看的屏。网关没有 Linux 桌面（没装 `rungic-remote`，§4）时不列 `desktop`，要它的 `desktop.session` 和 `rl-rdp/1` 回 `not_found`。
 - `desktop.screens` → `screens: [{"id":"desktop","name":"我的桌面"}, ...]`。第一期只有 `desktop`；助理屏 `ws-N` 等 RemoteSurface 的按屏切换协议合并后再加入。
-- Android 自己的屏幕（能力 `android`，配对时不默认勾选）：`desktop.screens` 多一项 `android` 及其 `state`，`screens.state` 推送，`desktop.session`/`rl-rdp/1` 的 `{"screen":"android","profile"}`，`android.wake`，`rungic-link allow/deny`：见 [docs/124](https://github.com/kevinzhow/Rungic/blob/main/docs/124-android-screen.md)。电脑端的远程桌面在任一台手机允许了其中一项时可开，也为两项都没有的网关模式手机开（2026-12-24 起，§10）：页面说在 Rungic 助手的「配对连接」里移除这台电脑、再配对一次，在「允许它用」里打开「Android 画面」（助手配对后没有按电脑的开关）；不是网关模式的手机两项都没有时照旧不能开。
+- Android 自己的屏幕（能力 `android`，2026-12-29 起配对时默认勾选）：`desktop.screens` 多一项 `android` 及其 `state`，`screens.state` 推送，`desktop.session`/`rl-rdp/1` 的 `{"screen":"android","profile"}`，`android.wake`，`rungic-link allow/deny`：见 [docs/124](https://github.com/kevinzhow/Rungic/blob/main/docs/124-android-screen.md)。电脑端的远程桌面在任一台手机允许了其中一项时可开，也为两项都没有的网关模式手机开（2026-12-24 起，§10）：页面说在 Rungic 助手的「配对连接」里移除这台电脑、再配对一次，在「允许它用」里打开「Android 画面」（助手配对后没有按电脑的开关）；不是网关模式的手机两项都没有时照旧不能开。
 - Android 屏上的输入与数据（能力 `android`，docs/124 §7）：`android.rotate`、`android.clipboard.set {text, paste?}` 与推送 `android.clipboard {text}` 只对**此刻正在看 Android 的那台电脑**（它的 `rl-rdp/1 {"screen":"android"}` 开着）有效，别的电脑回 `unavailable`；`android.files.list {path?}` 列手机共享存储的一层目录；文件的字节走 `rl-file/1`（§7a）。返回、主屏幕、最近任务、菜单、音量、电源这些键不走 rl-ctl，走 RDP 自己的按键（docs/124 §7.1）。
 - `desktop.session {screen?="desktop"}` → `{"username","password","certSha256","width","height","scalePercent"}`。网关按需执行 `rungic-remote on`（只绑 `127.0.0.1`），密码只经这条加密连接交给电脑。`certSha256` 是 RDP 服务证书指纹，电脑端交给 RemoteSurfaceKit 固定，不再询问用户。
 - `width`、`height`（像素）和 `scalePercent`（桌面缩放，300 即 3 倍）是手机屏幕此刻的尺寸与缩放，网关读得到时才给。电脑端**必须**正好按这个尺寸和缩放（RDP 的桌面尺寸与 desktop scale factor）请求画面，不得改变手机输出的尺寸或缩放：RemoteSurface Host 会把请求的尺寸和缩放直接用到手机的真实屏幕上。回复里没有这三个字段时（网关日志写明原因），任何请求都可能改动手机屏幕，电脑端不要自己猜一个尺寸。
@@ -188,7 +188,7 @@ RemoteSurface 的可选 UDP 视频在这条路上不可用，v1 只走 TCP。
 
 - 只有设了环境变量 `RUNGIC_PHONE_LINK`（登记的手机所在的目录，里面是 `phone.json`，0600）时网关才进网关模式：`gateway.from_settings` 这时才载入 `phone_link.py`，并多提供三个 ALPN：`rl-phone-pair/1`、`rl-phone/1`、`rl-phone-data/1`。
 - 同时要设 `RUNGIC_SERVICES_LINK`（网关运行目录里的 unix socket，手机上的本机服务经它走）和 `RUNGIC_SERVICES_TOKEN_FILE`（手机交来的服务令牌，0600，不进日志）。缺一个时网关不启动。
-- 设这些变量的是主机工具 `gateway/bin/rungic-gateway`（从 Rungic 拷来；`rungic-gateway serve`）。手机上的网关（`gateway/systemd/rungic-link.service`）不设它们：不载入这个模块，不提供这三个 ALPN，和以前一样。
+- 设这些变量的是主机工具 `gateway/bin/rungic-gateway`（从 Rungic 拷来；`rungic-gateway serve`）。手机上的网关（`gateway/systemd/rungic-link.service`）不设它们；它设的是另一个变量，助手在那里只管确认配对（§10a）。
 - 网关和手机助手之间的链路（三个 rl-phone ALPN：登记、控制连接、数据连接）由 Rungic 的网关模式设计文档（[Rungic docs/129](https://github.com/kevinzhow/Rungic/blob/main/docs/129-gateway-mode.md)）规定，本篇不重复。
 
 ### `phoneLink` 与 `phone.link`
@@ -207,7 +207,7 @@ RemoteSurface 的可选 UDP 视频在这条路上不可用，v1 只走 TCP。
 
 - 手机连着这台网关时一直可以配对，不用先打开配对页：`info` 的 `pairing` 为 true，`pair.begin` 的电脑名、6 位数字和可选的能力交给手机上的助手，手机上点“一致”才配上。
 - 手机没连着时，`info` 的 `pairing` 为 false，`pair.begin` 回 `unavailable`（`the phone is not connected to its gateway`）。
-- 等手机确认最多 60 秒（§4 是 120 秒）。
+- 等手机确认最多 10 分钟，和 §4 一样。
 - 连着 3 次没配上（不一致、超时、电脑离开）后暂停配对 10 分钟：`info` 的 `pairing` 为 false，`pair.begin` 回 `busy`，`message` 以 `too many failed pairings` 开头。手机上可以提前恢复。暂停结束时（到时或提前恢复），§4 按来源计的锁定也清零。同一台电脑重新发起、顶替了旧的那次，不算没配上。
 - 网关的电脑上控制 socket 的配对模式（`rungic-link pair`）开着时，先由它回答，不问手机。
 
@@ -240,6 +240,19 @@ RemoteSurface 的可选 UDP 视频在这条路上不可用，v1 只走 TCP。
 - `gateway/tests/test_rungic_link.py`：能力与屏、数据线与画面尺寸、电脑离开时立即结束配对。`app/test/gateway_mode_test.dart`：状态行与断开提示、不带 `phoneLink` 的网关照旧、`phoneLink` 的宽松读法。
 - `rungic-gateway` 自己的测试在 `gateway/tests/test_rungic_gateway.py`（从 Rungic 拷来）。
 - 本篇不记网关模式的实机验收：没写明验过的，不能据本篇宣称可用。
+
+## 10a. 手机上的网关：助手确认配对
+
+2026-12-28。有 root 的手机（G100）自己跑网关，配对原来只能先打开“连接电脑”或用 `rungic-link pair`。装上同一个 Rungic 助手后，手机亮着、锁着都随时能配对：有设备请求，助手自己弹出 6 位数字和 一致 / 不一致。助手在这里**只**是确认的人和“配对连接”列表；短信、电话、桌面、Android 画面仍走网关自己的本机后端，助手在不在都一样。
+
+- **启用**：`RUNGIC_PHONE_CONFIRM=<目录>`（里面是 `phone.json`，格式同 §10），由 `gateway/systemd/rungic-link.service` 设。和 `RUNGIC_PHONE_LINK` 不能同时设。在 `~/.config/rungic-link/environment` 里写一行空的 `RUNGIC_PHONE_CONFIRM=` 就关掉，和以前一样。
+- **和 §10 的不同**：只提供 `rl-phone-pair/1` 和 `rl-phone/1`，没有 `rl-phone-data/1`、服务 socket 和令牌（`token` 被拒）；`hello`、`device.status` 不带 `phoneLink`，也不推 `phone.link`；登记不改网关的名字。登记的 `info` 带 `role: "confirm"`（网关模式是 `"gateway"`）。
+- **登记（一次，不用终端）**：助手自己在 `127.0.0.1:47390` 找网关，不填地址。人先打开“连接电脑”，再在助手里点“登记”。“连接电脑”把它当一次没有能力可选的请求显示（名字“Rungic 助手”），两边数字一样，两边点“一致”。没人开着配对页时回 `not_pairing`。重装过的助手同样登记一次，顶替旧的。
+- **配对**：助手连着就一直开着，等 10 分钟，连着 3 次没配上暂停 10 分钟（同 §10）。“连接电脑”或 `rungic-link pair` 开着时先由它们回答，同样等 10 分钟。手够不着手机时用 `rungic-link confirm 数字` 代点「一致」：只认电脑上显示的那六位，不一样就不确认，请求继续等。助手没连着时和没装一样：`not_pairing`。
+- **别的应用**：手机上任何应用都到得了 `127.0.0.1`，组网转发进来的连接也从本机来，所以来源地址不算证明。登记要配对页开着并且人比过数字；`rl-phone/1` 要登记过的证书，私钥在助手自己的存储里；助手认登记时的网关证书，换了就停。剩下的：谁都能发起配对，把数字弹出来，或弄出那 10 分钟的暂停。
+- **助手一侧**：不走数据线、不带令牌、不拨数据连接，没有网络或换了网络都不重连；深度睡眠的时间不算“没有数据”（两头一起睡）；断了最多 15 秒重试一次。首页不出现授权方式和本机服务，免得去启动已经由 root 跑着的那些。别的手机上的助手填这台手机的地址，助手自己拒绝登记（`role`）。
+- **代码与测试**：`gateway/rungic_link/phone_link.py`（`confirm_only`、`PageRegistrar`）；`helper/` 的 `GatewayHub.lookHere`、`GatewayLink`（`Registered.confirmOnly`）和页面里的 `GatewayStatus.local`。`gateway/tests/test_phone_confirm.py`，`helper/test/this_phone_test.dart`，`ThisPhoneTest.kt`；`ThisPhoneInteropTest.kt` 对着真实网关跑（设 `RUNGIC_LINK_REPO=<本仓库>`）。
+- 实机还没验：G100 上从应用能不能到 `127.0.0.1:47390`、锁屏时弹出、重启后自己连回。
 
 ## 实现（第一片）
 
@@ -842,7 +855,7 @@ Kevin（12-22）：手机上要有配对页面，不能再靠人在终端里跑 
 - **Agent 应用 设置 › 电脑 › 连接电脑**（Plasma 一侧，`agent/assistant/app/qml/LinkPairPage.qml`），一行的值是已连接电脑的台数。打开这一页就是允许电脑配对，离开（返回、或点进某台电脑的页面）就不再允许；应用退出或崩溃时语音服务也收起配对（跟着它在会话总线上的名字）。
 - Rungic Link 没开时，打开这一页先 `systemctl --user enable --now rungic-link.service`（打开并设为开机启动：配好的电脑以后要连得上），最多等 15 秒控制 socket 出现；页面说一句“原来是关着的，现在已经打开”。起不来时说原因（systemctl 的输出）和“重试”。只看台数（设置页那一行、`LinkPeers`）不会启动服务，服务没开时从 `peers.json` 读。
 - 等待时：怎么从电脑上发起（“在电脑上打开 Rungic Link，在「连接手机」里选「名字」”）、这台手机的名字（与电脑端 `phoneName()` 同一规则：容器的十六进制主机名显示为“我的手机”）、手机地址（安卓当前网络的 IPv4，来自平台桥 `status`；只在网关不止听回环时给，即独立网络；共享网络时局域网连不上，不给）、已连接的电脑。
-- 电脑发起后：电脑名、6 位数字、可勾选的能力（短信、电话、远程桌面默认勾；Android 画面不勾，124 §3），“一致”/“不一致”。手机先点“一致”时显示“等电脑确认”。结束时分别说明：配上了（能用什么）、数字不一致、2 分钟没人确认、电脑那边取消或断开。同一台电脑重新发起时旧的数字撤下、等新的那组。
+- 电脑发起后：电脑名、6 位数字、可勾选的能力（都默认勾，2026-12-29 起包括 Android 画面，124 §3），“一致”/“不一致”。手机先点“一致”时显示“等电脑确认”。结束时分别说明：配上了（能用什么）、数字不一致、2 分钟没人确认、电脑那边取消或断开。同一台电脑重新发起时旧的数字撤下、等新的那组。
 - 已连接的电脑：在线（有控制连接且不是后台的 iPhone）或上次连接的时间、允许什么；点进去（`LinkComputerPage.qml`）开关单项能力（网关的 `grant`，关掉一项立刻断开这台电脑的连接）或“移除这台电脑”（先在页内问“移除这台电脑？”并说明后果，按“移除”才发 `forget`，“取消”回到原页；Kevin 2026-12-23）。网关拒绝时开关回到实际状态并显示原因。
 - 终端里已有 `rungic-link pair` 在等时，页面不抢（网关回 `busy`），说“另一个配对正在进行”；反过来页面开着时命令行也得到 `busy`。
 

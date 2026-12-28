@@ -22,6 +22,8 @@ class BootReceiver : BroadcastReceiver() {
                 GatewayService.start(context)
             } catch (e: IllegalStateException) {
                 Log.w("RungicHelper", "gateway connection not allowed to start after boot", e)
+                // Else the 本机服务's own notification below asks.
+                if (!HelperState.setUp(context)) HelperNotifications(context).showGatewayStopped()
             }
         }
         if (!HelperState.setUp(context)) return

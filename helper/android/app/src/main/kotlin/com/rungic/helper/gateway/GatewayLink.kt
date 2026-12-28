@@ -43,6 +43,8 @@ interface GatewayEnv {
     /** Plugged by USB into a computer with USB debugging on: the cable route may be there. */
     fun usbPlugged(): Boolean = false
     fun now(): Long = System.currentTimeMillis()
+    /** Ms on a clock that stands still in deep sleep (Android's nanoTime). */
+    fun awake(): Long = System.nanoTime() / 1_000_000
 }
 
 interface LinkListener {
@@ -55,15 +57,15 @@ interface LinkListener {
     fun log(message: String) {}
 }
 
-/** 1, 2, 4, 8, 15, 30, 60 s (the cap), each with up to ±20 % jitter; [reset] after 60 s healthy. */
-class Backoff(private val random: Random = Random.Default) {
+/** 1, 2, 4, 8, 15, 30, 60 s, never over [capMs], each with up to ±20 % jitter; [reset] after 60 s healthy. */
+class Backoff(private val random: Random = Random.Default, private val capMs: Long = STEPS_MS.last()) {
     private var attempt = 0
 
     fun next(): Long {
         val base = STEPS_MS[attempt.coerceAtMost(STEPS_MS.size - 1)]
         attempt++
         val jittered = (base * (0.8 + 0.4 * random.nextDouble())).toLong()
-        return jittered.coerceAtMost(STEPS_MS.last())
+        return jittered.coerceAtMost(capMs)
     }
 
     fun reset() {
@@ -120,6 +122,10 @@ object CableRetry {
  * plugged in on Wi-Fi it tries the cable every 10 s (CableRetry) and moves over when that says hello
  * (the gateway replaces the Wi-Fi connection on it).
  *
+ * With the gateway on this phone ([Registered.confirmOnly], docs/123 §10a) only the control connection:
+ * no services token, no data pool, and no waiting for a network. Its silence is counted in time awake:
+ * in deep sleep both ends sleep.
+ *
  * Nothing the callers ask for (requests, 重试, a route change, stop) touches a socket on the
  * caller's thread: Android refuses network IO on its main thread (NetworkOnMainThreadException),
  * which is where the pages' requests come from (X70 2026-12-23: link.pair never left the phone).
@@ -134,7 +140,8 @@ class GatewayLink(
     random: Random = Random.Default,
     services: Map<String, Int> = SERVICE_PORTS,
 ) {
-    private val backoff = Backoff(random)
+    private val here = registered.confirmOnly
+    private val backoff = Backoff(random, capMs(registered))
     private val wakeLock = Object()
     private var woken = false
     @Volatile private var stopped = false
@@ -199,8 +206,12 @@ class GatewayLink(
         }
     }
 
-    /** A new services token (hello carries its hash): connect again now. */
+    /** The clock silence and answers are measured on. */
+    private fun ticks(): Long = if (here) env.awake() else env.now()
+
+    /** Another network, or a new services token (hello carries its hash): connect again now. */
     fun routeChanged() {
+        if (here) return
         onIo {
             val current = session
             if (current != null) {
@@ -284,7 +295,7 @@ class GatewayLink(
             // The cable's connection, through hello already: straight on, no 正在连 in between.
             val ready = handover.getAndSet(null)
             if (ready == null) {
-                if (!env.networkAvailable()) {
+                if (!here && !env.networkAvailable()) {
                     publish(LinkStatus(LinkPhase.RETRYING, since = disconnectedSince ?: env.now().also { disconnectedSince = it },
                         problem = Problem.NoNetwork, gatewayName = gatewayName, host = host, token = token))
                     sleep(timing.noNetworkMs)
@@ -352,7 +363,7 @@ class GatewayLink(
     /** hello on a fresh control connection (docs/129 §3.2); on failure it is closed and the Problem thrown. */
     private fun hello(connection: TlsConnection): Hello {
         val ch = LineChannel(connection.socket)
-        val tokenNow = env.token()
+        val tokenNow = if (here) null else env.token()
         val frame = requestFrame(1, "hello", mapOf(
             "name" to env.phone.name,
             "model" to env.phone.model,
@@ -502,8 +513,8 @@ class GatewayLink(
             val now = env.now()
             connected = true
             connectedAt = now
-            lastReceived = now
-            lastSent = now
+            lastReceived = ticks()
+            lastSent = lastReceived
             via = connection.route.via
             disconnectedSince = null
             route = connection.route
@@ -512,7 +523,7 @@ class GatewayLink(
             listener.log("gateway link up via ${connection.route.via.wire}")
             listener.event(pairingOf(answer))
             if (answer.optBoolean("sendToken", false) && tokenNow != null) sendToken(tokenNow)
-            pool.start()
+            if (!here) pool.start()
             val tick = ticker.scheduleWithFixedDelay(::tick, timing.tickMs, timing.tickMs, TimeUnit.MILLISECONDS)
             try {
                 while (!closed) {
@@ -521,7 +532,7 @@ class GatewayLink(
                     } catch (e: IOException) {
                         null
                     } ?: break
-                    lastReceived = env.now()
+                    lastReceived = ticks()
                     probeUntil = null
                     handle(frame)
                 }
@@ -562,7 +573,7 @@ class GatewayLink(
         private fun handle(frame: JSONObject) {
             when {
                 frame.has("event") -> when (frame.optString("event")) {
-                    "streams" -> pool.want(frame.optInt("want", 1))
+                    "streams" -> if (!here) pool.want(frame.optInt("want", 1))
                     "forgotten" -> {
                         listener.log("the gateway forgot this phone")
                         forgotten = true
@@ -579,7 +590,7 @@ class GatewayLink(
 
         fun request(op: String, fields: Map<String, Any?>, timeoutMs: Long, done: (JSONObject?) -> Unit) {
             val id = synchronized(idLock) { nextId++ }
-            pending[id] = (env.now() + timeoutMs) to done
+            pending[id] = (ticks() + timeoutMs) to done
             if (!send(requestFrame(id, op, fields))) pending.remove(id)?.second?.invoke(null)
         }
 
@@ -587,7 +598,7 @@ class GatewayLink(
             val ch = channel ?: return false
             return try {
                 ch.write(frame)
-                lastSent = env.now()
+                lastSent = ticks()
                 true
             } catch (e: IOException) {
                 close()
@@ -601,12 +612,12 @@ class GatewayLink(
         }
 
         fun probe() {
-            probeUntil = env.now() + timing.probeMs
+            probeUntil = ticks() + timing.probeMs
             send(JSONObject().put("op", "ping"))
         }
 
         private fun tick() {
-            val now = env.now()
+            val now = ticks()
             if (now - lastReceived >= timing.deadMs) {
                 listener.log("nothing from the gateway for ${timing.deadMs / 1000} s")
                 close()
@@ -632,5 +643,10 @@ class GatewayLink(
             channel?.close()
             dialled?.close()
         }
+    }
+
+    companion object {
+        /** The longest wait between two tries: on this phone a try costs next to nothing, and until it succeeds nobody can pair. */
+        fun capMs(registered: Registered): Long = if (registered.confirmOnly) 15_000 else Backoff.STEPS_MS.last()
     }
 }

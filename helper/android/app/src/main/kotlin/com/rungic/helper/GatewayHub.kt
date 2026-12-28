@@ -2,6 +2,7 @@ package com.rungic.helper
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -22,12 +23,15 @@ import com.rungic.helper.gateway.PhoneInfo
 import com.rungic.helper.gateway.Problem
 import com.rungic.helper.gateway.Registered
 import com.rungic.helper.gateway.TokenState
+import com.rungic.helper.gateway.Via
 import com.rungic.helper.gateway.gatewayHostName
 import com.rungic.helper.gateway.pairedPeer
 import com.rungic.helper.gateway.stringOrNull
 import org.json.JSONObject
+import java.net.Inet4Address
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * 网关模式's settings in app-private storage: the registered gateway's address, id, Link name and
@@ -40,7 +44,8 @@ class GatewaySettings(context: Context) {
         get() {
             val address = prefs.getString(ADDRESS, null)?.let(GatewayAddress::parse) ?: return null
             val id = prefs.getString(GATEWAY_ID, null) ?: return null
-            return Registered(address, id, prefs.getString(NAME, null) ?: address.host, prefs.getLong(AT, 0), prefs.getString(HOST, null))
+            return Registered(address, id, prefs.getString(NAME, null) ?: address.host, prefs.getLong(AT, 0), prefs.getString(HOST, null),
+                prefs.getBoolean(CONFIRM_ONLY, false))
         }
 
     val configured: Boolean get() = registered != null
@@ -56,7 +61,8 @@ class GatewaySettings(context: Context) {
         .putString(NAME, registered.name)
         .putString(HOST, registered.host)
         .putLong(AT, registered.at)
-        .putString(TYPED, registered.address.shown)
+        .putBoolean(CONFIRM_ONLY, registered.confirmOnly)
+        .apply { if (!registered.confirmOnly) putString(TYPED, registered.address.shown) }
         .commit())
 
     fun rename(name: String) = check(prefs.edit().putString(NAME, name).commit())
@@ -64,7 +70,7 @@ class GatewaySettings(context: Context) {
     /** hello's `host`: the gateway host's own name, what the pages call it. */
     fun rememberHost(host: String) = check(prefs.edit().putString(HOST, host).commit())
 
-    fun clear() = check(prefs.edit().remove(ADDRESS).remove(GATEWAY_ID).remove(NAME).remove(HOST).remove(AT).commit())
+    fun clear() = check(prefs.edit().remove(ADDRESS).remove(GATEWAY_ID).remove(NAME).remove(HOST).remove(AT).remove(CONFIRM_ONLY).commit())
 
     private companion object {
         const val ADDRESS = "address"
@@ -73,6 +79,7 @@ class GatewaySettings(context: Context) {
         const val HOST = "host"
         const val AT = "registered_at"
         const val TYPED = "typed"
+        const val CONFIRM_ONLY = "confirm_only"
     }
 }
 
@@ -97,6 +104,11 @@ object GatewayHub : PairingSource {
     @Volatile private var peerList: List<Map<String, Any?>> = emptyList()
     @Volatile private var leaving = false
     @Volatile private var app: Context? = null
+    /** With no gateway registered: one on this phone wants the helper to confirm pairings (docs/123 §10a). */
+    @Volatile private var here = false
+    /** Whether [lookHere] has answered since the process started. */
+    @Volatile private var looked = false
+    private val looking = AtomicBoolean(false)
     /** The helper's own page is in front (MainActivity resumed): it shows a request itself. */
     @Volatile private var inFront = false
     /** USB_STATE's connected and adb, as GatewayService last heard (the link reads it every tick). */
@@ -229,10 +241,30 @@ object GatewayHub : PairingSource {
 
     // ------------------------------------------------------------------ 登记
 
+    /** Looks for a gateway on this phone while none is registered; once found it stays found. */
+    fun lookHere(context: Context) {
+        val app = context.applicationContext
+        if (here || GatewaySettings(app).configured || !looking.compareAndSet(false, true)) return
+        Thread({
+            try {
+                val identity = identityStore(app).loadOrCreate()
+                here = GatewayRegistration(GatewayTls(identity), identity, phone(app)).isHere()
+                if (here) Log.i(TAG, "a gateway on this phone asks for the helper")
+            } finally {
+                looked = true
+                looking.set(false)
+                changed()
+            }
+        }, "rungic-gateway-look").start()
+    }
+
+    /** The gateway (registered, or found) is on this phone: the helper only confirms. */
+    override fun local(context: Context): Boolean = GatewaySettings(context).registered?.confirmOnly ?: here
+
     fun register(context: Context, typed: String) {
         val app = context.applicationContext
         val address = GatewayAddress.parse(typed)
-        GatewaySettings(app).lastTyped = typed.trim()
+        if (address?.loopback != true) GatewaySettings(app).lastTyped = typed.trim()
         if (address == null) {
             registration = mapOf("state" to "failed", "typed" to typed, "problem" to mapOf("code" to "invalid_address"))
             changed()
@@ -243,7 +275,7 @@ object GatewayHub : PairingSource {
         registration = mapOf("state" to "connecting", "typed" to typed, "address" to address.full)
         changed()
         worker.execute {
-            if (!env(app).networkAvailable()) {
+            if (!address.loopback && !env(app).networkAvailable()) {
                 registration = mapOf("state" to "failed", "typed" to typed, "address" to address.full, "problem" to Problem.NoNetwork.toMap())
                 changed()
                 return@execute
@@ -324,6 +356,7 @@ object GatewayHub : PairingSource {
                 done.await(6, java.util.concurrent.TimeUnit.SECONDS)
             }
             stopLink()
+            here = local(app)
             GatewaySettings(app).clear()
             if (forgetIdentity) identityStore(app).forget()
             peerList = emptyList()
@@ -340,7 +373,16 @@ object GatewayHub : PairingSource {
 
     override val available: Boolean get() = link != null && linkStatus.phase == LinkPhase.CONNECTED
 
-    override fun address(context: Context): String? = GatewaySettings(context).registered?.address?.shown
+    /** On this phone: its own address on the Wi-Fi, null without one. */
+    override fun address(context: Context): String? = if (local(context)) lanAddress(context) else GatewaySettings(context).registered?.address?.shown
+
+    private fun lanAddress(context: Context): String? {
+        val connectivity = context.getSystemService(ConnectivityManager::class.java)
+        val network = connectivity.activeNetwork ?: return null
+        val capabilities = connectivity.getNetworkCapabilities(network) ?: return null
+        if (!capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) return null
+        return connectivity.getLinkProperties(network)?.linkAddresses?.map { it.address }?.firstOrNull { it is Inet4Address }?.hostAddress
+    }
 
     override fun host(context: Context): String? = gatewayHostName(linkStatus.host, GatewaySettings(context).registered)
 
@@ -406,7 +448,8 @@ object GatewayHub : PairingSource {
 
     private fun updatePrompt() {
         val context = app ?: return
-        main.post { PairingPrompt.update(context, desk.state().request, host(context) ?: context.getString(R.string.gateway_word), inFront) }
+        val host = if (local(context)) null else host(context) ?: context.getString(R.string.gateway_word)
+        main.post { PairingPrompt.update(context, desk.state().request, host, inFront) }
     }
 
     override fun refreshPeers() {
@@ -435,16 +478,20 @@ object GatewayHub : PairingSource {
     fun notice(context: Context): Pair<String, String>? {
         val registered = GatewaySettings(context).registered ?: return null
         val status = linkStatus
-        val host = gatewayHostName(status.host, registered) ?: context.getString(R.string.gateway_word)
+        val host = if (registered.confirmOnly) context.getString(R.string.gateway_word)
+            else gatewayHostName(status.host, registered) ?: context.getString(R.string.gateway_word)
         val text = when (status.phase) {
-            LinkPhase.CONNECTED -> context.getString(if (status.via == com.rungic.helper.gateway.Via.USB) R.string.gateway_connected_usb
-                else R.string.gateway_connected_wifi)
+            LinkPhase.CONNECTED -> context.getString(when (status.via) {
+                Via.USB -> R.string.gateway_connected_usb
+                Via.LOCAL -> R.string.gateway_connected_here
+                else -> R.string.gateway_connected_wifi
+            })
             LinkPhase.CONNECTING, LinkPhase.OFF -> context.getString(R.string.gateway_connecting)
             LinkPhase.RETRYING -> context.getString(R.string.gateway_retrying)
             LinkPhase.MISMATCH -> context.getString(R.string.gateway_mismatch)
             LinkPhase.NOT_RECOGNIZED -> context.getString(R.string.gateway_not_recognized, host)
         }
-        return context.getString(R.string.gateway_title, host) to text
+        return context.getString(R.string.gateway_title, if (registered.confirmOnly) context.getString(R.string.this_phone) else host) to text
     }
 
     /** For gateway_id (GrantProvider): the helper's gateway identity's id while a gateway is registered. */
@@ -459,6 +506,8 @@ object GatewayHub : PairingSource {
         val s = linkStatus
         return mapOf(
             "configured" to (registered != null),
+            "local" to local(context),
+            "looking" to (registered == null && !looked),
             "address" to registered?.address?.shown,
             "addressFull" to registered?.address?.full,
             "host" to gatewayHostName(s.host, registered),

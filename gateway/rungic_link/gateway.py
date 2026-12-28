@@ -23,8 +23,9 @@ docs/125): the call and SMS sources then run with no computer connected.
 
 网关模式 (docs/123 §10): with RUNGIC_PHONE_LINK set (only Rungic's `rungic-gateway serve` on another host
 sets it), phone_link.py adds rl-phone-pair/1, rl-phone/1 and rl-phone-data/1 for the phone that dials out
-to this gateway, and phoneLink to hello and device.status. Without it this module neither imports
-phone_link nor offers those ALPNs: the gateway on the phone is as before.
+to this gateway, and phoneLink to hello and device.status. On the phone itself its unit sets
+RUNGIC_PHONE_CONFIRM instead (§10a): the helper beside the gateway is then only the Confirmer. With
+neither, this module does not import phone_link nor offer its ALPNs.
 
 Logs carry operations and computer names, never message text, numbers' content beyond actions.log,
 call audio, the RDP password or push tokens and keys; actions.log (§8) records sms.send and call.dial with time, computer and
@@ -136,7 +137,7 @@ class Gateway:
         self.advertiser = advertiser or Advertiser()          # NSD through the app (§2, discovery.py)
         self._context = self._trust = None
         self.server = self.control_server = None
-        # 网关模式 only: phone_link(gateway) makes the PhoneLink (from_settings, when RUNGIC_PHONE_LINK is set)
+        # phone_link(gateway) makes the PhoneLink (from_settings, with RUNGIC_PHONE_LINK or RUNGIC_PHONE_CONFIRM)
         self.phone = phone_link(self) if phone_link is not None else None
 
     # ---- TLS ---------------------------------------------------------------------------------
@@ -264,8 +265,9 @@ class Gateway:
 
     def pair_confirmer(self):
         """Who shows a new pairing's digits on the phone: whoever holds pairing mode on the control socket
-        (the phone's pairing page, `rungic-link pair`) while it is open. In 网关模式 (docs/123 §10) the
-        phone's helper whenever it is connected, pairing mode on the control socket first."""
+        (the phone's pairing page, `rungic-link pair`) while it is open. In 网关模式 (docs/123 §10) and with
+        the helper beside this gateway (§10a) the helper whenever it is connected, pairing mode on the
+        control socket first."""
         if self.confirmer is not None:
             return self.confirmer
         if self.phone is not None:
@@ -274,6 +276,21 @@ class Gateway:
 
     def pairing_open(self):
         return self.confirmer is not None or (self.phone is not None and self.phone.pairing_open())
+
+    def confirm_code(self, code):
+        """`rungic-link confirm`: say “一致” to the pairing waiting now, for whoever cannot touch the phone's
+        screen. Only the digits the computer shows do it; wrong ones leave the request waiting."""
+        if not isinstance(code, str) or len(code) != 6 or not (code.isascii() and code.isdigit()):
+            raise LinkError('invalid', 'the code is six digits')
+        helper = getattr(self.phone and self.phone.control, 'confirmer', None)
+        shown = [c for c in (self.confirmer, helper) if c is not None and c.pending]
+        if not shown:
+            raise LinkError('not_found', 'no computer is waiting to pair')
+        for confirmer in shown:
+            request = confirmer.confirm_code(code)
+            if request is not None:
+                return request
+        raise LinkError('rejected', 'the computer waiting to pair shows other digits')
 
     def paired(self, der, name, platform, grants):
         peer = self.store.add(der, name, platform, grants)
@@ -327,7 +344,8 @@ class Gateway:
 
     def phone_link_field(self):
         """phoneLink of hello and device.status (docs/123 §10): only in 网关模式."""
-        return {'phoneLink': self.phone.status()} if self.phone is not None else {}
+        status = self.phone.status() if self.phone is not None else None
+        return {'phoneLink': status} if status is not None else {}
 
     # ---- events ------------------------------------------------------------------------------
     def attach(self, session):
@@ -647,6 +665,10 @@ class Gateway:
                         if not confirmer.answer(frame.get('request'), frame.get('accept') is True, frame.get('grants')):
                             # Answered too late: that computer left, timed out or started again.
                             await write({'event': 'gone', 'request': frame.get('request')})
+                    elif op == 'confirm-code':
+                        request = self.confirm_code(frame.get('code'))
+                        self.action({'name': request.name, 'id': request.computer_id}, 'pair-confirm', by='code')
+                        await write(ok(request_id, name=request.name, platform=request.platform, computerId=request.computer_id))
                     elif self.phone is not None and op in self.phone.control_ops:
                         await self.phone.control_op(request_id, op, frame, write)
                     else:
@@ -1183,7 +1205,8 @@ def from_settings(paths, name=None, host=None, port=None, **kwargs):
         raise ValueError('port must be an integer from 0 to 65535')
     kwargs.setdefault('push', relay_settings(config.get('push')))
     kwargs.setdefault('offered', offered_grants())
-    if os.environ.get('RUNGIC_PHONE_LINK'):          # phone_link.ENV: 网关模式
+    # phone_link.ENV: 网关模式; phone_link.CONFIRM_ENV: the helper on this phone confirms pairings
+    if os.environ.get('RUNGIC_PHONE_LINK') or os.environ.get('RUNGIC_PHONE_CONFIRM'):
         from . import phone_link
         kwargs.setdefault('phone_link', phone_link.PhoneLink.from_env)
     return Gateway(paths, name=name or config.get('name'), host=host or config.get('listen'), port=port, **kwargs)

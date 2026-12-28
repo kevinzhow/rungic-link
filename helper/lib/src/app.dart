@@ -75,7 +75,8 @@ class _ConfirmAppState extends State<ConfirmApp> {
   );
 }
 
-/// The first page: 31 until it was left (开始 / 以后再说) while nothing is set up, else the home.
+/// The first page: 31 until it was left (开始 / 以后再说) while nothing is set up, else the home (also when
+/// a gateway on this phone was found: 31 is about starting the 本机服务, which run there already).
 /// A Link computer's request opens the confirm page over it as it comes, while the app is in front
 /// (behind, the notification does: PairingPrompt).
 class HelperRoot extends StatefulWidget {
@@ -129,7 +130,8 @@ class _HelperRootState extends State<HelperRoot> {
     valueListenable: widget.model,
     builder: (context, s, _) {
       if (s == null) return const REdgeFrame(body: SizedBox.expand());
-      final firstRun = !_introLeft && !s.introSeen && !s.paired && s.hosts.isEmpty && !s.gateway.configured;
+      final firstRun = !_introLeft && !s.introSeen && !s.paired && s.hosts.isEmpty && !s.gateway.configured && !s.gateway.local;
+      if (firstRun && s.gateway.looking) return const REdgeFrame(body: SizedBox.expand());
       if (firstRun) {
         return FirstRunPage(
           status: s,

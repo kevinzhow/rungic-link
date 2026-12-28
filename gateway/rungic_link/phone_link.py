@@ -21,6 +21,12 @@ RUNGIC_SERVICES_LINK is a unix socket in the gateway's runtime folder. rungic_se
 ok and from then on passes bytes: the token's handshake (Rungic docs/126 §3) runs between rungic_services
 and the service on the phone, end to end. The helper never sees its proofs.
 
+RUNGIC_PHONE_CONFIRM=<folder> instead of RUNGIC_PHONE_LINK (docs/123 §10a) is for the gateway on the phone
+itself: the helper beside it is only the Confirmer and the 配对连接 list. No rl-phone-data/1, no services
+socket, no token, and Link hears nothing of it (no phoneLink): the services are this gateway's own local
+backends, helper or not. 登记 is confirmed by whoever holds pairing mode on the control socket (the phone's
+连接电脑 page), so by touch.
+
 phone.json (0600, in RUNGIC_PHONE_LINK): the one registered phone, with its certificate. The TLS
 context trusts it next to the paired computers, but it is accepted only on these ALPNs, and a computer's
 certificate only on Link's. The services token the helper hands over (only when its SHA-256 differs from
@@ -50,6 +56,8 @@ from .protocol import FramingError, LinkError, encode, error, error_line, ok, re
 log = logging.getLogger('rungic-link')
 
 ENV = 'RUNGIC_PHONE_LINK'
+CONFIRM_ENV = 'RUNGIC_PHONE_CONFIRM'
+HELPER_NAME = 'Rungic 助手'      # what the phone's pairing page calls the helper that registers (confirm only)
 SERVICES_LINK_ENV = 'RUNGIC_SERVICES_LINK'          # rungic_services.LINK_ENV
 TOKEN_FILE_ENV = 'RUNGIC_SERVICES_TOKEN_FILE'       # rungic_services.TOKEN_FILE_ENV
 ALPN_REGISTER = 'rl-phone-pair/1'
@@ -59,7 +67,7 @@ ALPNS = (ALPN_REGISTER, ALPN_PHONE, ALPN_DATA)
 LABEL = b'rungic-link-phone-v1'
 # The phone's 本机服务 by name (rungic_services.PORTS): the helper connects these and nothing else.
 SERVICES = ('com.rungic.calls.v1', 'com.rungic.device.v1', 'com.rungic.clipboard.v1', 'scrcpy_72756e67')
-VIA = ('wifi', 'usb')
+VIA = ('wifi', 'usb', 'local')         # local: the helper on this phone (confirm only)
 TOKEN = re.compile(r'[A-Za-z0-9_=-]{16,256}')
 REGISTER_WAIT_S = 300            # `install` and `pair-phone` wait this long for the phone
 PING_AFTER_S, DEAD_AFTER_S = 15.0, 45.0
@@ -67,7 +75,8 @@ OPEN_WAIT_S, STREAM_WAIT_S = 3.0, 5.0
 IDLE_WANTED = 2
 # A computer's pairing waits this long for 一致 on the phone; PAIR_FAILS 不一致 / timeouts in a row pause
 # pairing for PAIR_PAUSE_S (docs/123 §10: Link says “10 分钟后再试” for `busy` “too many …”).
-PAIR_WAIT_S, PAIR_FAILS, PAIR_PAUSE_S = 60.0, 3, 600.0
+PAIR_WAIT_S, PAIR_FAILS, PAIR_PAUSE_S = float(pairing.TIMEOUT_S), 3, 600.0
+REGISTER_S = 120.0           # 登记: both sides' answers, from register.begin (the helper waits as long)
 CONTROL_OPS = ('phone.status', 'phone.register', 'phone.answer', 'phone.forget')
 
 
@@ -126,9 +135,18 @@ class PhoneStore:
         except ValueError:
             log.warning('%s is not JSON: no phone registered', self.path)
             data = None
-        self.phone = data if isinstance(data, dict) and data.get('id') and data.get('cert') else None
+        self.phone = data if isinstance(data, dict) and data.get('id') and self.usable(data.get('cert')) else None
         if self.path.exists():
             os.chmod(self.path, 0o600)
+
+    @staticmethod
+    def usable(cert):
+        """The TLS context trusts this certificate: one that does not load would end every connection."""
+        try:
+            check_certificate(base64.b64decode(cert or '', validate=True))
+        except (binascii.Error, TypeError, ValueError):
+            return False
+        return True
 
     def save(self, phone):
         write_private_json(self.path, phone)
@@ -188,6 +206,27 @@ class Registrar:
                 future.set_result(False)
 
 
+class PageRegistrar:
+    """Confirm only: 登记 on the phone's own pairing page. Whoever holds pairing mode on the control socket
+    (the 连接电脑 page, `rungic-link pair`) shows the digits as an ordinary request that has nothing to
+    allow, and answers it; the page closing is 不一致."""
+
+    ENDINGS = {'timed out': 'timeout', 'the phone went away': 'left'}
+
+    def __init__(self, confirmer):
+        self.confirmer, self.shown = confirmer, None
+
+    def confirm(self, request):
+        self.shown = pairing.PairingRequest(HELPER_NAME, 'android', request['phoneId'], request['code'], ())
+        return self.answered()
+
+    async def answered(self):
+        return await self.confirmer.confirm(self.shown) is not None
+
+    def finished(self, request, registered, reason=None):
+        self.confirmer.finished(self.shown, registered, None if registered else self.ENDINGS.get(reason, 'rejected'))
+
+
 class PhoneConfirmer(pairing.Confirmer):
     """The helper as the phone's 一致 / 不一致 for a computer's pairing (docs/123 §10): each request goes to it
     as the event confirm, its answer comes back as link.confirm; its connection ending is 不一致. Request
@@ -197,6 +236,7 @@ class PhoneConfirmer(pairing.Confirmer):
 
     def __init__(self, link, write):
         self.link, self.write, self.pending = link, write, {}
+        self.timeout = link.pair_wait
         self.numbers = {}            # id(PairingRequest) -> its number, until finished()
 
     async def confirm(self, request):
@@ -209,7 +249,7 @@ class PhoneConfirmer(pairing.Confirmer):
             await self.write({'event': 'confirm', 'request': number_, 'name': request.name,
                               'platform': request.platform, 'computerId': request.computer_id, 'code': request.code,
                               'grants': list(request.grants),
-                              'expires': now_ms() + int(self.link.gateway.pair_timeout * 1000)})
+                              'expires': now_ms() + int(min(self.timeout, self.link.gateway.pair_timeout) * 1000)})
             return await future
         except (ConnectionError, OSError):
             return None
@@ -268,11 +308,16 @@ class DataConn:
 
 
 class PhoneLink:
-    def __init__(self, gateway, folder, services_socket, token_file, *, ping_after=PING_AFTER_S,
-                 dead_after=DEAD_AFTER_S, register_timeout=pairing.TIMEOUT_S, open_wait=OPEN_WAIT_S,
+    """`services_socket` and `token_file` None: confirm only (the module's RUNGIC_PHONE_CONFIRM)."""
+
+    def __init__(self, gateway, folder, services_socket=None, token_file=None, *, ping_after=PING_AFTER_S,
+                 dead_after=DEAD_AFTER_S, register_timeout=REGISTER_S, open_wait=OPEN_WAIT_S,
                  stream_wait=STREAM_WAIT_S, hello_timeout=15.0, pair_wait=PAIR_WAIT_S, pair_pause=PAIR_PAUSE_S):
         self.gateway = gateway
-        gateway.pair_timeout = min(gateway.pair_timeout, pair_wait)
+        self.confirm_only = services_socket is None
+        self.pair_wait = pair_wait
+        if not self.confirm_only:       # there the phone's own pairing page keeps its own
+            gateway.pair_timeout = min(gateway.pair_timeout, pair_wait)
         self.pair_pause = pair_pause
         self.pair_failures = 0          # 不一致 / timeouts in a row
         self.paused_until = None        # ms: pairing paused until then
@@ -281,8 +326,8 @@ class PhoneLink:
         self.host_name = socket.gethostname()
         self.folder = Path(folder)
         self.store = PhoneStore(self.folder / 'phone.json')
-        self.services_socket = Path(services_socket)
-        self.token_file = Path(token_file)
+        self.services_socket = None if self.confirm_only else Path(services_socket)
+        self.token_file = None if self.confirm_only else Path(token_file)
         self.ping_after, self.dead_after = ping_after, dead_after
         self.register_timeout, self.open_wait, self.stream_wait = register_timeout, open_wait, stream_wait
         self.hello_timeout = hello_timeout
@@ -296,12 +341,21 @@ class PhoneLink:
         self.link = {'state': 'down', 'via': None, 'since': None, 'host': None}
         self.server = None
 
-    alpns = ALPNS
-    control_ops = CONTROL_OPS
+    @property
+    def alpns(self):
+        return (ALPN_REGISTER, ALPN_PHONE) if self.confirm_only else ALPNS
+
+    @property
+    def control_ops(self):
+        return () if self.confirm_only else CONTROL_OPS
 
     @classmethod
     def from_env(cls, gateway, environ=os.environ):
-        folder = environ.get(ENV)
+        folder, confirm = environ.get(ENV), environ.get(CONFIRM_ENV)
+        if folder and confirm:
+            raise RuntimeError(f'{ENV} (the phone is elsewhere) and {CONFIRM_ENV} (this is the phone) exclude each other')
+        if confirm:
+            return cls(gateway, confirm)
         services = environ.get(SERVICES_LINK_ENV)
         token = environ.get(TOKEN_FILE_ENV)
         if not (folder and services and token):
@@ -314,17 +368,23 @@ class PhoneLink:
         return ((cert_id(der),), der) if der else ((), b'')
 
     def status(self):
-        """phoneLink of hello and device.status (docs/123 §10)."""
-        return dict(self.link)
+        """phoneLink of hello and device.status (docs/123 §10); None (left out) when confirm only: Link would
+        take `down` for a phone out of reach."""
+        return None if self.confirm_only else dict(self.link)
 
     def set_link(self, state, via=None, host=None):
         self.link = {'state': state, 'via': via, 'since': now_ms(), 'host': host}
         log.info('phone link %s%s', state, f' via {via} from {host}' if via else '')
-        self.gateway.broadcast({'event': 'phone.link', **self.link})
+        if not self.confirm_only:
+            self.gateway.broadcast({'event': 'phone.link', **self.link})
 
     async def start(self):
         self.arrived = asyncio.Event()
         private_dir(self.folder)
+        if self.confirm_only:
+            log.info('pairing on this phone: %s', 'by the helper while it is connected' if self.store.phone else
+                     'no helper registered yet, on the pairing page')
+            return
         path = self.services_socket
         path.parent.mkdir(parents=True, exist_ok=True)
         path.unlink(missing_ok=True)
@@ -362,12 +422,19 @@ class PhoneLink:
             await self.serve_data(reader, writer, write)
 
     # ---- 登记 (rl-phone-pair/1) ----------------------------------------------------------------
+    def current_registrar(self):
+        """Who confirms a 登记 now; None: nobody is waiting for one."""
+        if not self.confirm_only:
+            return self.registrar
+        return PageRegistrar(self.gateway.confirmer) if self.gateway.confirmer is not None else None
+
     async def register(self, reader, write, source):
         loop = asyncio.get_running_loop()
         state = {}
         decision = frame_task = None
         deadline = loop.time() + self.register_timeout
         claimed = shown = succeeded = False
+        page = None                   # confirm only: the pairing page's claim, one request on it at a time
         reason = None
         try:
             while True:
@@ -404,14 +471,16 @@ class PhoneLink:
                         phone = self.store.phone
                         await write(ok(request_id, v=1, product='rungic-gateway', name=self.gateway.name,
                                        host=self.host_name, gatewayId=self.gateway.phone_id,
-                                       registering=self.registrar is not None,
+                                       role='confirm' if self.confirm_only else 'gateway',
+                                       registering=self.current_registrar() is not None,
                                        phone=phone['name'] if phone else None))
                     elif op == 'register.begin':
                         if state:
                             raise PhoneError('invalid', '登记 already begun on this connection')
-                        registrar = self.registrar
+                        registrar = self.current_registrar()
                         if registrar is None:
-                            raise PhoneError('not_pairing', 'the gateway is not waiting for a phone (rungic-gateway pair-phone)')
+                            raise PhoneError('not_pairing', "the phone's pairing page is not open" if self.confirm_only else
+                                             'the gateway is not waiting for a phone (rungic-gateway pair-phone)')
                         left = self.lockout.remaining(source)
                         if left:
                             raise PhoneError('busy', f'too many failed attempts; try again in {int(left // 60) + 1} min')
@@ -428,10 +497,15 @@ class PhoneLink:
                         except LinkError as e:
                             raise PhoneError('invalid', e.message) from None
                         phone = self.store.phone
-                        if phone and phone['id'] != cert_id(der):
+                        # Confirm only: a reinstalled helper replaces the old one, the person confirming is enough.
+                        if phone and phone['id'] != cert_id(der) and not self.confirm_only:
                             raise PhoneError('has_phone', f'this gateway already has {phone["name"]}', phone=phone['name'])
                         if self._registering:
                             raise PhoneError('busy', 'another phone is registering')
+                        if self.confirm_only:
+                            page = self.gateway.pairing_claim(f'helper {cert_id(der)}', lambda: None)
+                            if page is None:
+                                raise PhoneError('busy', 'a computer is pairing')
                         self._registering = claimed = True
                         n_g = secrets.token_bytes(32)
                         state.update(name=name, model=model, der=der, commit=commit.lower(), n_g=n_g, registrar=registrar)
@@ -464,7 +538,7 @@ class PhoneLink:
                         except Exception:
                             pass
                         if not accepted(decision):
-                            reason = 'not confirmed on the gateway'
+                            reason = 'not confirmed on the gateway' if decision.done() else 'timed out'
                             await write(PhoneError('declined', reason).answer(request_id))
                             return
                         self.registered(state['der'], state['name'], state['model'], source)
@@ -486,11 +560,20 @@ class PhoneLink:
                 state['registrar'].finished(state['request'], succeeded, reason)
             if claimed:
                 self._registering = False
+            if page is not None:
+                self.gateway.pairing_release(page)
 
     def registered(self, der, name, model, source):
         phone = {'id': cert_id(der), 'name': name, 'model': model, 'cert': base64.b64encode(der).decode(),
                  'registeredAt': now_ms(), 'lastSeen': None, 'lastPath': source, 'via': via_of(source)}
+        before = self.store.phone
         self.store.save(phone)
+        if self.confirm_only:                   # the gateway keeps its own name
+            if self.control and before and before['id'] != phone['id']:
+                self.control.forgotten()
+            self.gateway.action({'name': name, 'id': phone['id']}, 'phone.register')
+            log.info('registered the helper %s (%s): it shows pairing requests from now on', name, phone['id'][:16])
+            return
         settings = self.gateway.paths.settings
         try:
             values = json.loads(settings.read_text())
@@ -506,7 +589,8 @@ class PhoneLink:
     def forget(self, by):
         """The phone is no longer registered: its connections end, its token is deleted."""
         phone = self.store.remove()
-        self.token_file.unlink(missing_ok=True)
+        if self.token_file is not None:
+            self.token_file.unlink(missing_ok=True)
         if self.control:
             self.control.forgotten()
         self.drop_idle()
@@ -528,6 +612,8 @@ class PhoneLink:
             left = max(0, self.paused_until - now_ms()) / 1000
             raise LinkError('busy', f'too many failed pairings; try again in {int(left // 60) + 1} min')
         if self.control is None:
+            if self.confirm_only:                # as without a helper: the phone's page is the other way
+                raise LinkError('not_pairing', "the phone's pairing page is not open")
             raise LinkError('unavailable', 'the phone is not connected to its gateway')
         return self.control.confirmer
 
@@ -742,7 +828,7 @@ class PhoneControl:
             return
         via = frame.get('via') if frame.get('via') in VIA else via_of(self.source)
         digest = frame.get('tokenHash')
-        send_token = isinstance(digest, str) and not self.link.token_matches(digest)
+        send_token = not self.link.confirm_only and isinstance(digest, str) and not self.link.token_matches(digest)
         old, self.link.control = self.link.control, self
         if old is not None:
             log.info('phone control connection from %s replaces the one from %s', self.source, old.source)
@@ -836,7 +922,7 @@ class PhoneControl:
     async def respond(self, request_id, op, frame):
         gateway = self.gateway
         try:
-            if op == 'token':
+            if op == 'token' and not self.link.confirm_only:
                 self.link.store_token(frame.get('token'))
                 await self.write(ok(request_id))
             elif op == 'link.status':
@@ -845,8 +931,9 @@ class PhoneControl:
                                     pairingState=self.link.pairing_state(), connected=len(gateway.sessions)))
             elif op == 'link.peers':
                 online = {s.peer_id for s in gateway.sessions}
-                await self.write(ok(request_id, peers=[{**{k: v for k, v in p.items() if k != 'cert'},
-                                                        'online': p['id'] in online} for p in gateway.store.all()]))
+                from .gateway import shown_peer          # never a push registration's tokens and key
+                await self.write(ok(request_id, peers=[dict(shown_peer(p), online=p['id'] in online)
+                                                       for p in gateway.store.all()]))
             elif op in ('link.pair', 'link.pair.stop'):
                 # pairing is always open now: an older helper's 配对新设备 page still asks
                 await self.write(ok(request_id, name=gateway.name, port=gateway.port, offered=list(gateway.offered),

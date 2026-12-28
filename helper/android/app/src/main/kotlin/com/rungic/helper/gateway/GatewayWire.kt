@@ -49,9 +49,16 @@ data class GatewayAddress(val host: String, val port: Int = DEFAULT_PORT) {
 
     private val hostShown: String get() = if (':' in host) "[$host]" else host
 
+    /** The gateway runs on this phone itself (docs/123 §10a). */
+    val loopback: Boolean get() = host == "localhost" || host == "::1" || LOOPBACK.matches(host)
+
     override fun toString(): String = full
 
     companion object {
+        /** Where the gateway on this phone listens. */
+        val HERE = GatewayAddress("127.0.0.1")
+        private val LOOPBACK = Regex("""127(\.\d{1,3}){3}""")
+
         /** Null when it is no address: empty, spaces inside, a port outside 1..65535. */
         fun parse(text: String): GatewayAddress? {
             val s = text.trim()
@@ -77,15 +84,17 @@ data class GatewayAddress(val host: String, val port: Int = DEFAULT_PORT) {
     }
 }
 
-enum class Via(val wire: String) { USB("usb"), WIFI("wifi") }
+enum class Via(val wire: String) { USB("usb"), WIFI("wifi"), LOCAL("local") }
 
 data class Route(val via: Via, val host: String, val port: Int) {
     companion object {
         val usb = Route(Via.USB, "127.0.0.1", USB_PORT)
         fun wifi(address: GatewayAddress) = Route(Via.WIFI, address.host, address.port)
 
-        /** The cable first (it fails at once when not plugged into the gateway's computer), then the address. */
-        fun all(address: GatewayAddress): List<Route> = listOf(usb, wifi(address))
+        /** The cable first (it fails at once when not plugged into the gateway's computer), then the
+         * address; a gateway on this phone: only itself. */
+        fun all(address: GatewayAddress): List<Route> =
+            if (address.loopback) listOf(Route(Via.LOCAL, address.host, address.port)) else listOf(usb, wifi(address))
     }
 }
 

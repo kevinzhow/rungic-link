@@ -18,8 +18,9 @@ ALPN_FILE = 'rl-file/1'           # one file into or out of the phone's shared s
 ALPNS = (ALPN_PAIR, ALPN_CTL, ALPN_AUDIO, ALPN_RDP, ALPN_FILE)   # rl-media/1 is phase 2: not offered yet
 
 GRANTS = ('sms', 'calls', 'desktop', 'android')       # 'photos' with rl-media/1 in phase 2
-# Offered when pairing but not ticked by default: Android's own screen shows every app's data (docs/124 D4).
-OPT_IN = ('android',)
+# Offered when pairing but not ticked by default: none since 2026-12-29 (Kevin; Android's own screen was,
+# docs/124 D4). The phone's pairing page reads it as `optIn`.
+OPT_IN = ()
 # The grants of which a computer needs one for a stream or an op. The remote desktop (rl-rdp/1, desktop.*)
 # shows two screens: the Linux desktop with `desktop`, Android's own with `android` (docs/124 §3), each
 # alone; which screen a request is for is checked where it is named (SCREEN_GRANT).

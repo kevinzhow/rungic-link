@@ -27,7 +27,7 @@ Future<void> openConfirmPage(BuildContext context, HelperModel model) async {
 }
 
 /// Whose gateway, in a sentence.
-String pairHost(PairingStatus p) => p.host ?? '网关';
+String pairHost(PairingStatus p) => p.local ? '网关' : p.host ?? '网关';
 
 /// A computer's name in a sentence: 「我的 MacBook」, or 这台电脑 without one.
 String quotedName(String name) => name.isEmpty ? '这台电脑' : '「$name」';
@@ -51,9 +51,8 @@ String grantWord(String grant) => switch (grant) {
   _ => grant,
 };
 
-/// What a pairing grant's toggle is called, and whether it is on by default (Link's OPT_IN: android).
+/// What a pairing grant's toggle is called. All are on until the person turns one off.
 String grantToggleWord(String grant) => grant == 'calls' ? '电话和通话声音' : grantWord(grant);
-bool grantOnByDefault(String grant) => grant != 'android';
 
 /// The pause in a row's subtitle: "暂停到 11:15：连着 3 次没配上".
 String pausedLine(PairingStatus p, DateTime now) =>
@@ -88,13 +87,13 @@ class PairPage extends StatelessWidget {
       final state = switch (p) {
         _ when !p.available => RListRow(
           title: '现在配不了',
-          subtitle: '这台手机连不上 $gw：连上以后才能配对',
+          subtitle: '${p.local ? '助手连不上这台手机上的网关' : '这台手机连不上 $gw'}：连上以后才能配对',
           subtitleMaxLines: 2,
           dot: RDot.negative,
         ),
         _ when p.paused => RListRow(
           title: p.until == null ? '暂停配对' : '暂停配对到 ${clock(p.until!, now)}',
-          subtitle: '连着 3 次不一致或没点：$gw 暂时不接受新的配对',
+          subtitle: '连着 3 次不一致或没点：${p.local ? '' : '$gw '}暂时不接受新的配对',
           subtitleMaxLines: 2,
           trailing: (_) => RPillButton(label: '恢复配对', compact: true, onPressed: model.native.pairResume),
         ),
@@ -113,15 +112,20 @@ class PairPage extends StatelessWidget {
           const SizedBox(height: RungicTokens.spaceS),
         ],
         const HelperStep(1, '在电脑或另一台手机上打开 Rungic Link，点「添加手机」'),
-        HelperStep(2, '地址填 ${p.address ?? gw}', detail: '电脑和 $gw 在同一个组网（VPN）里时，也可以填 $gw 的组网名'),
+        if (p.local)
+          HelperStep(2, p.address == null ? '地址填这台手机的 IP' : '地址填 ${p.address}', detail: '在同一个组网（VPN）里时，也可以填这台手机的组网名')
+        else
+          HelperStep(2, '地址填 ${p.address ?? gw}', detail: '电脑和 $gw 在同一个组网（VPN）里时，也可以填 $gw 的组网名'),
         const HelperStep(3, '这台手机马上弹出 6 位数字，和 Rungic Link 上的一样就点「一致」',
-            detail: '60 秒内没点就作废；锁着屏时，点「一致」要先解锁'),
+            detail: '10 分钟内没点就作废；锁着屏时，点「一致」要先解锁'),
         const SizedBox(height: RungicTokens.spaceS),
         RListGroup(children: [state]),
         const SizedBox(height: RungicTokens.spaceS),
-        helperNote('连着 3 次不一致或没点，$gw 暂停接受新的配对 10 分钟，到时自己恢复，也可以在这里恢复。'),
-        const SizedBox(height: RungicTokens.spaceS),
-        helperNote('Rungic Link 连的是 $gw 上的网关；网关再经这台手机拨过去的网关连接找到它。'),
+        helperNote('连着 3 次不一致或没点，${p.local ? '' : '$gw '}暂停接受新的配对 10 分钟，到时自己恢复，也可以在这里恢复。'),
+        if (!p.local) ...[
+          const SizedBox(height: RungicTokens.spaceS),
+          helperNote('Rungic Link 连的是 $gw 上的网关；网关再经这台手机拨过去的网关连接找到它。'),
+        ],
       ]);
     },
   );
@@ -179,7 +183,7 @@ class _PairConfirmPageState extends State<PairConfirmPage> {
       _request = r.id;
       _grants
         ..clear()
-        ..addEntries([for (final grant in r.grants) MapEntry(grant, grantOnByDefault(grant))]);
+        ..addEntries([for (final grant in r.grants) MapEntry(grant, true)]);
     }
     final name = r.name.isEmpty ? '一台电脑' : r.name;
     final shown = [for (final grant in const ['sms', 'calls', 'android', 'desktop']) if (r.grants.contains(grant)) grant];
@@ -190,7 +194,7 @@ class _PairConfirmPageState extends State<PairConfirmPage> {
     final who = <Widget>[
       SizedBox(height: wide ? RungicTokens.spaceL : RungicTokens.spaceXl),
       Text('$name 想连这台手机', textAlign: TextAlign.center, style: t.text(RungicTokens.title)),
-      Text('${platformWord(r.platform)}经 $gw', textAlign: TextAlign.center, style: t.text(RungicTokens.label, color: t.colors.dim)),
+      Text(p.local ? platformWord(r.platform).replaceAll(' · ', '') : '${platformWord(r.platform)}经 $gw', textAlign: TextAlign.center, style: t.text(RungicTokens.label, color: t.colors.dim)),
       SizedBox(height: gap),
       helperDigits(context, r.code),
       SizedBox(height: gap),
@@ -208,7 +212,7 @@ class _PairConfirmPageState extends State<PairConfirmPage> {
           ),
       ]),
     ];
-    final note = helperNote('60 秒内没点就作废。锁着屏时，点「一致」要先解锁；点「不一致」不用。');
+    final note = helperNote('10 分钟内没点就作废。锁着屏时，点「一致」要先解锁；点「不一致」不用。');
     final yes = RPrimaryButton(
       label: '一致',
       expand: true,
@@ -249,10 +253,10 @@ class _PairConfirmPageState extends State<PairConfirmPage> {
     final o = p.outcome;
     final who = quotedName(o?.name ?? '');
     final (String text, RTone tone) = switch (o?.end) {
-      'paired' => ('配对好了：$who能经 $gw 用这台手机了。', RTone.positive),
+      'paired' => ('配对好了：$who能${p.local ? '' : '经 $gw '}用这台手机了。', RTone.positive),
       'declined' => ('没配对$who：数字不一样。', RTone.attention),
-      'timeout' => ('没配对$who：60 秒内没点「一致」。', RTone.attention),
-      'dropped' => ('没配对$who：和 $gw 的网关连接断了。', RTone.negative),
+      'timeout' => ('没配对$who：没有及时点「一致」。', RTone.attention),
+      'dropped' => (p.local ? '没配对$who：和网关的连接断了。' : '没配对$who：和 $gw 的网关连接断了。', RTone.negative),
       null => ('这次配对已经结束。', RTone.plain),
       _ => ('没配对$who：可以在 Rungic Link 里再试一次。', RTone.attention),
     };

@@ -47,7 +47,7 @@ PORTS = {'com.rungic.calls.v1': 24860, 'com.rungic.device.v1': 24861, 'com.rungi
          'scrcpy_72756e67': 24863}
 REGISTER_VECTOR = '575980'         # 登记's digits on test_rungic_link.py's vector inputs; the helper's tests pin it too
 PHONE_VARIABLES = ('RUNGIC_PHONE_LINK', 'RUNGIC_SERVICES_LINK', 'RUNGIC_SERVICES_TOKEN_FILE', 'RUNGIC_PLATFORM_SOCKET',
-                   'RUNGIC_DEVICE_SOCKET')
+                   'RUNGIC_DEVICE_SOCKET', 'RUNGIC_PHONE_CONFIRM')
 
 
 def helper_identity(folder):
@@ -635,7 +635,7 @@ def test_link_pairs_any_time_and_the_phone_shows_the_digits(home):
         shown, = events_of(helper, 'confirm')
         assert paired['code'] == shown['code'] and paired['grants'] == ['sms', 'calls']
         assert shown['name'] == 'host-a' and shown['grants'] == ['sms', 'calls', 'android']
-        assert before + 55_000 <= shown['expires'] <= time.time() * 1000 + 60_000     # 60 s to say 一致
+        assert before + 595_000 <= shown['expires'] <= time.time() * 1000 + 600_000     # 10 min to say 一致
         assert wait_for(lambda: events_of(helper, 'paired'))
         # an older helper's 配对新设备 page still asks for link.pair / link.pair.stop: harmless
         assert helper.request('link.pair')['pairing'] == {'state': 'open'}
@@ -827,7 +827,7 @@ def test_forget_phone_cuts_it_off_and_deletes_its_token(home):
 # covers: desktop.rungic-link-gateway-mode/E6
 def test_without_the_variable_the_gateway_has_no_phone_link_and_offers_no_phone_alpn(tmp_path, monkeypatch):
     """The gateway on the phone (its unit, rungic-link.service, sets neither RUNGIC_PHONE_LINK nor
-    RUNGIC_SERVICES_LINK): from_settings makes no PhoneLink, phone_link is never imported, a client asking
+    RUNGIC_SERVICES_LINK) with RUNGIC_PHONE_CONFIRM off too (on: test_phone_confirm.py): from_settings makes no PhoneLink, phone_link is never imported, a client asking
     for rl-phone/1 negotiates nothing, and pairing is as before."""
     for name in PHONE_VARIABLES:
         monkeypatch.delenv(name, raising=False)
