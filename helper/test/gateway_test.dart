@@ -173,8 +173,8 @@ void main() {
             '192.0.2.5:47390 上不是能收手机的 Rungic 网关：要填装了 rungic-gateway 的 Linux 主机。',
         const GatewayProblem('not_pairing'): '网关主机 现在没在等手机登记：在 网关主机 上运行 rungic-gateway pair-phone，再点「连接」。',
         const GatewayProblem('has_phone', phone: 'X60'):
-            '网关主机 上的网关已经登记了「X60」，一个网关只接一台手机。在 网关主机 上先运行 rungic-gateway forget-phone，'
-            '或者给这台手机另装一个网关（install --port 47391），这里填 192.0.2.5:47391。',
+            '网关主机 上的网关已经登记了「X60」，一个网关只接一台手机。再加这一台：在 网关主机 上运行 rungic-gateway add-phone，'
+            '这里填它给出的地址，带上端口。要换掉那一台：先在 网关主机 上运行 rungic-gateway forget-phone。',
         const GatewayProblem('no_network'): '手机现在没有网络：连上 Wi-Fi 或插在 网关主机 上，就会自己连。',
       };
       for (final MapEntry(key: problem, value: text) in cases.entries) {
