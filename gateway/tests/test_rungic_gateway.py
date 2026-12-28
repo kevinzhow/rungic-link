@@ -55,6 +55,7 @@ from rungic_link.identity import Paths  # noqa: E402
 
 # A Rungic tree (a checkout, or `git archive` of one) at the commit an install upgrades from (dc4fc0d8, the
 # rungic-gateway computers installed from Rungic): the upgrade test runs its install first. Skipped without.
+# An older one that still had the gateway in agent/workspace/ (yz's, da689079) works here too.
 UPGRADE_FROM = os.environ.get('RUNGIC_UPGRADE_FROM')
 
 TOKEN = b'Xq3v-0123456789abcdefghijklmnopqrstuvwxyzAB'      # 43 characters of base64url, as Token.java makes
@@ -571,17 +572,22 @@ def test_install_copies_the_code_enables_and_starts_the_unit_and_turns_linger_on
     assert any('198.51.100.3' in line and 'Rungic Link' in line for line in said)
     assert any('一直运行' in line and 'linger 开着' in line for line in said)
     assert any('自动走数据线' in line and ADB in line for line in said)
-    # a second port is a second instance with its own folders and the same unit template; linger is on already
+    # a second port is a second instance with its own folders and the same unit template; linger is on already;
+    # the first one is restarted too, on the new code
     calls.clear()
 
     def no_adb():
         raise gw.GatewayError('adb not found (set RUNGIC_ADB)')
-    other = gw.Instance.of(47391)
-    gw.install(other, ctl=lambda *a: calls.append(a), out=said.append, pair=lambda i: 0,
+    def ctl(*a):
+        calls.append(a)
+        return subprocess.CompletedProcess(a, 0, 'enabled\n', '')
+    other = gw.Instance.of(47392)
+    gw.install(other, ctl=ctl, out=said.append, pair=lambda i: 0,
                find=lambda: ('192.0.2.14', '198.51.100.3'), ready=lambda i: True, linger=linger, adb=no_adb)
-    assert calls[-1] == ('restart', f'rungic-gateway@{other.port}.service') and linger.calls == ['enable-linger']
+    assert calls == [('daemon-reload',), ('enable', 'rungic-gateway@47392.service'), ('restart', 'rungic-gateway@47392.service'),
+                     ('is-enabled', service), ('restart', service)] and linger.calls == ['enable-linger']
     assert not other.linger_mark.exists() and not other.adb_file.exists()
-    assert any('192.0.2.14:47391' in line for line in said)
+    assert any('192.0.2.14:47392' in line for line in said)
     assert any('没有能用的 adb' in line and '只走 Wi-Fi' in line for line in said)
 
 
@@ -1224,7 +1230,8 @@ def test_an_install_over_rungics_keeps_the_instance_and_its_units_run_this_code(
         monkeypatch.setenv('RUNGIC_LINK_SRC', str(ROOT))
         install(old)
         monkeypatch.delenv('RUNGIC_LINK_SRC')
-        assert (gw.LIB / 'tools/rungic_gateway.py').is_file() and (gw.LIB / 'rungic-link/bin/rungic-link').is_file()
+        assert (gw.LIB / 'tools/rungic_gateway.py').is_file()
+        assert any((gw.LIB / link).is_file() for link in ('rungic-link/bin/rungic-link', 'agent/workspace/rungic-link'))
         assert unit_argv(gw.UNIT, port) == [sys.executable, str(gw.LIB / 'tools/rungic_gateway.py'), '--port', str(port), 'serve']
         # what a computer has after a while with it: a paired computer, the registered phone, its serial and
         # the services' token, the Host, a marker in each folder; loopback only in a test (config.json as
