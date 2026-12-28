@@ -228,6 +228,22 @@ void main() {
     });
   });
 
+  // covers: desktop.rungic-link-mac/E10
+  test('two phones by one name are told apart by their host, on one host by the port too', () {
+    final a = FakeLink(identity: testIdentity(), idNow: _idA, nameNow: 'X70')
+      ..addressesNow = const [PhoneAddress('gateway.example', LinkRoute.manual)];
+    final b = FakeLink(identity: testIdentity(), idNow: _idB, nameNow: 'X70');
+    final native = QuietNative();
+    final phones = Phones.fixed([
+      for (final link in [a, b]) PhoneSession(link: link, sms: SmsCenter(link, native), calls: CallCenter(link, native, recents: RecentCalls(null))),
+    ]);
+    List<String> names() => [for (final s in phones.sessions) phones.nameOf(s)];
+    b.addressesNow = const [PhoneAddress('gateway.example', LinkRoute.manual, port: 47392)];
+    expect(names(), ['X70（gateway.example:47390）', 'X70（gateway.example:47392）']);
+    b.addressesNow = const [PhoneAddress('192.0.2.9', LinkRoute.manual, port: 47392)];
+    expect(names(), ['X70（gateway.example）', 'X70（192.0.2.9）']);
+  });
+
   group('colours', () {
     // covers: desktop.rungic-link-mac/E10
     test('none is green, red or amber (online, danger, waiting), in either look', () {

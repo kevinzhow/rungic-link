@@ -19,6 +19,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../protocol/connection.dart';
 import '../protocol/models.dart';
 import '../protocol/pairing.dart';
 import '../protocol/phone_link.dart';
@@ -170,12 +171,16 @@ class Phones extends ChangeNotifier {
       _sessions.where((s) => s.calls.live.isNotEmpty).firstOrNull;
 
   /// The phone's name as the pages show it: two phones by one name are told apart by where each
-  /// is reached.
+  /// is reached, on one host by the port too.
   String nameOf(PhoneSession session) {
     final name = phoneName(session.link.phone?.name);
-    if (_sessions.where((s) => phoneName(s.link.phone?.name) == name).length < 2) return name;
-    final address = session.link.phone?.addresses.firstOrNull;
-    return address == null ? name : '$name（${address.host}）';
+    final same = _sessions.where((s) => phoneName(s.link.phone?.name) == name);
+    if (same.length < 2) return name;
+    final phone = session.link.phone;
+    final address = phone?.addresses.firstOrNull;
+    if (phone == null || address == null) return name;
+    final together = same.where((s) => s.link.phone?.addresses.firstOrNull?.host == address.host).length > 1;
+    return '$name（${together ? Endpoint(address.host, address.port ?? phone.portOrDefault) : address.host}）';
   }
 
   /// [link]'s phone's name for notifications while several phones are paired (null with one: the
