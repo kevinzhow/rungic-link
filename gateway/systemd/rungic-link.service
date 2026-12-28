@@ -3,6 +3,9 @@ Description=Rungic Link: the phone gateway for paired computers (docs/123)
 # Off by default (not in the package's units): `systemctl --user enable --now rungic-link.service`.
 
 [Service]
+# The Rungic helper app on this phone may register here (by touch, on the phone's 连接电脑 page) and then
+# shows every pairing request itself (docs/123 §10a). An empty RUNGIC_PHONE_CONFIRM= below turns it off.
+Environment=RUNGIC_PHONE_CONFIRM=%E/rungic-link/phone
 # Optional settings for Rungic's components, one VAR=value per line. RUNGIC_SERVICES_TOKEN_FILE=<file>
 # makes Rungic's clients reach its services on 127.0.0.1 with their token (Rungic docs/126 §3).
 # Gateway mode (a phone without root) does not use this unit: Rungic's rungic-gateway runs its own.

@@ -16,8 +16,8 @@ pair.reveal (before or after its pair.confirm) ends its request at once.
 The phone-side confirmation is a Confirmer: gateway.py's control socket hands it to whoever holds
 pairing mode there, the 连接电脑 page of the Agent app's settings (pairing_page.py) or the
 `rungic-link pair` command line, without touching this module. In 网关模式 (docs/123 §10) the
-phone's helper is the Confirmer whenever it is connected (phone_link.py); `rungic-link pair` comes
-first while it is open.
+phone's helper is the Confirmer whenever it is connected (phone_link.py), and so is the helper on the
+phone the gateway itself runs on (§10a); pairing mode on the control socket comes first while it is open.
 """
 import asyncio
 import base64
@@ -104,7 +104,9 @@ class PairingRequest:
 class Confirmer:
     """The phone-side confirmation UI. confirm() shows the request and returns the grants the person
     left ticked when they pressed “一致”, or None for “不一致” (it may be cancelled on timeout or when
-    the computer goes away: then nothing it returns is used)."""
+    the computer goes away: then nothing it returns is used). `timeout`: how long it gets when that is
+    less than the gateway's pair_timeout."""
+    timeout = TIMEOUT_S
 
     async def confirm(self, request):
         raise NotImplementedError
@@ -236,7 +238,7 @@ async def serve(gateway, reader, write, source):
                     n_p = secrets.token_bytes(32)
                     state.update(name=name, platform=platform, der=der, computer=computer, commit=commit, n_p=n_p,
                                  confirmer=confirmer)
-                    deadline = loop.time() + gateway.pair_timeout
+                    deadline = loop.time() + min(gateway.pair_timeout, confirmer.timeout)
                     await write(ok(request_id, nonce=n_p.hex()))
                 elif op == 'pair.reveal':
                     if not state or 'code' in state:
