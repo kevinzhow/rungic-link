@@ -277,6 +277,11 @@ class Gateway:
     def pairing_open(self):
         return self.confirmer is not None or (self.phone is not None and self.phone.pairing_open())
 
+    async def phones_field(self):
+        """info's `phones` (docs/123 §4), only when another gateway on this host has a phone (网关模式)."""
+        phones = await self.phone.phones() if self.phone is not None else None
+        return {} if phones is None else {'phones': phones}
+
     def confirm_code(self, code):
         """`rungic-link confirm`: say “一致” to the pairing waiting now, for whoever cannot touch the phone's
         screen. Only the digits the computer shows do it; wrong ones leave the request waiting."""

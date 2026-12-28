@@ -171,8 +171,8 @@ def outcome(decision):
 async def serve(gateway, reader, write, source):
     """One rl-pair/1 connection. `gateway` gives: phone_id (hex), name, pair_confirmer() (the Confirmer
     of a new pairing, or raises the LinkError why there is none: not_pairing when the phone is not in
-    pairing mode), pairing_open(), offered (the grants a pairing offers), lockout,
-    pairing_claim(computer_id, supersede) -> a claim or None (busy) and pairing_release(claim) (one
+    pairing mode), pairing_open(), phones_field() (info's `phones`, or nothing), offered (the grants a
+    pairing offers), lockout, pairing_claim(computer_id, supersede) -> a claim or None (busy) and pairing_release(claim) (one
     pairing at a time; supersede() is called when a newer attempt of the same computer takes the
     claim over), paired(der, name, platform, grants) and pair_timeout. Returns when the connection
     should close."""
@@ -233,7 +233,8 @@ async def serve(gateway, reader, write, source):
             try:
                 if op == 'info':
                     await write(ok(request_id, v=1, product='rungic-link', name=gateway.name,
-                                   phoneId=gateway.phone_id, pairing=gateway.pairing_open()))
+                                   phoneId=gateway.phone_id, pairing=gateway.pairing_open(),
+                                   **await gateway.phones_field()))
                 elif op == 'pair.begin':
                     if state:
                         raise LinkError('invalid', 'pairing already begun on this connection')
