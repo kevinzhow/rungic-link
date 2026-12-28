@@ -43,26 +43,46 @@ class Paired {
   final Endpoint endpoint;
 }
 
+/// `info`, from the phone whose certificate [connection] saw.
+Future<PhoneInfo> _info(LinkConnection connection) async {
+  final info = PhoneInfo.fromJson(await connection.request('info'));
+  if (info.phoneId != connection.phoneId) {
+    throw const LinkError('wrong_phone', 'phoneId differs from the certificate');
+  }
+  return info;
+}
+
+/// The phones on the gateway host at [endpoint] (§4 step 1, `phones`); empty when it lists none: the
+/// address is one phone's, as every gateway was before the list.
+Future<List<HostPhone>> phonesAt(Endpoint endpoint, LinkIdentity identity, {LinkTimings timings = const LinkTimings()}) async {
+  final connection = await LinkConnection.open(endpoint, Alpn.pair, identity, presentCertificate: false, timings: timings);
+  try {
+    return (await _info(connection)).phones;
+  } finally {
+    connection.close();
+  }
+}
+
 /// A pairing past `pair.reveal`: both sides show [code] until the person here answers.
 class PendingPairing {
   PendingPairing._(this._connection, this.info, this.code);
 
   /// Steps 1–5: `info`, `pair.begin`, `pair.reveal`, then the code. Fails with `not_pairing`
-  /// when the phone's pairing page is not open, `busy` while the phone pauses pairing.
+  /// when the phone's pairing page is not open, `busy` while the phone pauses pairing. [expect]: the
+  /// phone picked from [phonesAt]; another certificate at [endpoint] is `wrong_phone`, before anything is sent.
   static Future<PendingPairing> start(
     Endpoint endpoint,
     LinkIdentity identity, {
     required String name,
+    String? expect,
     String platform = 'macos',
     LinkTimings timings = const LinkTimings(),
     Random? random,
   }) async {
-    final connection = await LinkConnection.open(endpoint, Alpn.pair, identity, presentCertificate: false, timings: timings);
+    final connection = await LinkConnection.open(endpoint, Alpn.pair, identity,
+        phoneId: expect, presentCertificate: false, timings: timings);
     try {
-      final info = PhoneInfo.fromJson(await connection.request('info'));
-      if (info.phoneId != connection.phoneId) {
-        throw const LinkError('wrong_phone', 'phoneId differs from the certificate');
-      }
+      final info = await _info(connection);
       final rng = random ?? Random.secure();
       final computerNonce = Uint8List.fromList([for (var i = 0; i < 32; i++) rng.nextInt(256)]);
       final begun = await connection.request('pair.begin', {
@@ -90,7 +110,7 @@ class PendingPairing {
   Endpoint get endpoint => _connection.endpoint;
 
   /// Completes with `rejected` (or another error) when the phone gives up first: its person
-  /// said the digits differ, or 120 s passed.
+  /// said the digits differ, or its ten minutes passed.
   Future<LinkError?> get ended => _connection.done;
 
   /// Steps 6–7: the person here said the digits match. Completes once the person at the phone

@@ -10,11 +10,18 @@ Paths below without a leading / are in the user's home folder.
                        copy the code to .local/lib/rungic-gateway (this tree's gateway/: the launchers,
                        the gateway and Rungic's parts), write, enable and start the user
                        unit rungic-gateway@N, turn on this user's linger (so it runs from boot
-                       without a login), print the addresses, wait 5 min for the phone
+                       without a login), restart every other enabled instance (they run the same code),
+                       print the addresses, wait 5 min for the phone
+  rungic-gateway add-phone [--no-wait]
+                       one more phone on this computer: an instance of its own (one that has no phone yet, else
+                       the next free pair of ports) with the installed code; the other phones go on undisturbed
   rungic-gateway pair-phone       wait for the phone to register (登记), y/N on its six digits
-  rungic-gateway status           the gateway, the phone, the phone's link, the cable, the computers, the token
+  rungic-gateway status           the gateway, the phone, the phone's link, the cable, the computers, the token;
+                                  of every instance without --port
   rungic-gateway pair             pair a computer here (rungic-link pair): only when the phone is not at hand;
                                   while the helper is connected every pairing shows its digits on the phone
+  rungic-gateway confirm DIGITS   一致 for a computer waiting to pair, when the phone's screen is out of reach: the
+                                  six digits as that computer shows them, whichever phone here it pairs with
   rungic-gateway forget-phone     the phone is no longer registered; its token is deleted
   rungic-gateway start|stop       the unit
   rungic-gateway install-host ARCHIVE
@@ -29,7 +36,8 @@ Paths below without a leading / are in the user's home folder.
                        disable and remove the units and the code, and turn linger off again when install
                        turned it on; --purge also the instances' folders (identity, paired computers, phone):
                        computers pair again, the phone registers again
-  (each takes --port N: the instance, which is the gateway's TLS port; default 47390)
+  (each takes --port N: the instance, which is the gateway's TLS port; default 47390. With several phones
+  here pair-phone and forget-phone do not guess which: they ask for it)
 
 第 0 步：只经数据线 (docs/126 §11). The gateway runs on a Linux computer for a phone without root that
 is plugged into it. The computer's adb forwards the four 127.0.0.1 ports of the phone's 本机服务
@@ -52,7 +60,8 @@ same layout). Rungic's own parts (rungic_services, rungic_platform_transport, th
 cellular_audio, rungic-android-host) are rungic-link's copies of them in platform/, on the gateway's
 PYTHONPATH.
 
-An instance is its port. Its config.json, identity and paired computers are in
+An instance is its port, and one phone. It also takes the port after it (the Android screen's Host), so
+instances are two ports apart, and none is on 47398 (the cable's port on the phone). Its config.json, identity and paired computers are in
 $XDG_DATA_HOME/rungic-gateway/<port>/config/rungic-link/ (XDG_DATA_HOME: .local/share when unset), the
 token and the phone in .../<port>/phone/, actions.log in $XDG_STATE_HOME/rungic-gateway/<port>/rungic-link/,
 the control socket in $XDG_RUNTIME_DIR/rungic-gateway-<port>/. rungic-link finds them through
@@ -151,7 +160,7 @@ MESH_INTERFACE = 'sw0'
 
 
 class GatewayError(RuntimeError):
-    pass
+    code = None              # the gateway's own error code, when it refused a request (Control.request)
 
 
 @dataclass(frozen=True)
@@ -247,7 +256,8 @@ class Instance:
         return f'rungic-gateway-screen@{self.port}.service'
 
     def prepare(self):
-        """The instance's folders, each 0700."""
+        """The instance's folders, each 0700; a new instance only on ports it can have (check_ports)."""
+        check_ports(self)
         for path in (self.data, self.data / 'config', self.data / 'config/rungic-link', self.data / 'phone',
                      self.screen_dir, self.state, self.runtime):
             private_dir(path)
@@ -281,6 +291,34 @@ class Instance:
         env.update(RUNGIC_ANDROID_HOST_CONFIG=str(self.screen_config), RUNGIC_SCREEN_CABLE=str(self.cable_state),
                    RUNGIC_REMOTE_HOST=str(host_root(environ) / 'current' / HOST_EXE))
         return env
+
+
+def instances_root():
+    return Path(os.environ.get('XDG_DATA_HOME') or Path.home() / '.local/share') / 'rungic-gateway'
+
+
+def instances():
+    root = instances_root()
+    return sorted(int(p.name) for p in root.glob('*') if p.name.isdigit()) if root.is_dir() else []
+
+
+def check_ports(instance):
+    """GatewayError when a new instance would share a port with another: each has its own and the next one
+    (screen_port); 47398 is the cable's on the phone."""
+    port = instance.port
+    if instance.data.is_dir():
+        return
+    if CABLE_PORT in (port, port + 1):
+        raise GatewayError(f'端口 {port} 不能用：{CABLE_PORT} 是数据线在手机那头的端口。加一台手机用 rungic-gateway add-phone，它自己挑端口。')
+    for other in instances():
+        if abs(other - port) == 1:
+            raise GatewayError(f'端口 {port} 不能用：挨着端口 {other} 的网关，每个网关要占自己的端口和下一个（Android 画面用）。'
+                               '加一台手机用 rungic-gateway add-phone，它自己挑端口。')
+
+
+def command(instance, words):
+    """The command line for a person: with --port only for an instance other than the default one."""
+    return 'rungic-gateway ' + ('' if instance.port == DEFAULT_PORT else f'--port {instance.port} ') + words
 
 
 def private_dir(path):
@@ -550,13 +588,13 @@ def forwards(adb):
     return out
 
 
-def port_free(port):
-    """Nothing listens on 127.0.0.1:port. SO_REUSEADDR as adb binds: connections the last forward
+def port_free(port, host='127.0.0.1'):
+    """Nothing listens on host:port ('0.0.0.0': on any of this host's addresses). SO_REUSEADDR as adb binds: connections the last forward
     accepted, left in TIME_WAIT, do not count."""
     with socket.socket() as s:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
-            s.bind(('127.0.0.1', port))
+            s.bind((host, port))
         except OSError:
             return False
     return True
@@ -699,17 +737,19 @@ class Control:
         line, self.buffer = self.buffer.split(b'\n', 1)
         return json.loads(line)
 
-    def request(self, op, **fields):
+    def request(self, op, wait=10, **fields):
         self.counter += 1
         self.send({'id': self.counter, 'op': op, **fields})
         while True:
-            reply = self.receive(10)
+            reply = self.receive(wait)
             if reply is None:
                 raise GatewayError(f'the gateway did not answer {op}')
             if reply.get('id') == self.counter:
                 if not reply.get('ok'):
                     error = reply.get('error') or {}
-                    raise GatewayError(f'{op}: {error.get("message") or error.get("code")}')
+                    refused = GatewayError(f'{op}: {error.get("message") or error.get("code")}')
+                    refused.code = error.get('code')
+                    raise refused
                 return reply
 
     def close(self):
@@ -742,8 +782,9 @@ def pair_phone(instance, timeout=REGISTER_WAIT_S, ask=input, out=print, adb=None
     try:
         begun = control.request('phone.register')
         if begun.get('phone'):
-            out(f'已经登记了「{begun["phone"]}」；同一台手机可以重新登记，别的手机先 rungic-gateway forget-phone。')
-        out(f'等手机来登记（{timeout // 60} 分钟；以后再登记：rungic-gateway pair-phone）…')
+            out(f'已经登记了「{begun["phone"]}」；同一台手机可以重新登记，再加一台手机用 rungic-gateway add-phone，'
+                f'换掉它先 {command(instance, "forget-phone")}。')
+        out(f'等手机来登记（{timeout // 60} 分钟；以后再登记：{command(instance, "pair-phone")}）…')
         deadline = time.monotonic() + timeout
         while (left := deadline - time.monotonic()) > 0:
             event = control.receive(left)
@@ -768,7 +809,7 @@ def pair_phone(instance, timeout=REGISTER_WAIT_S, ask=input, out=print, adb=None
                 return 0
             elif kind == 'phone.failed':
                 out(f'没登记（{event.get("reason") or "两边没都确认"}）；接着等…')
-        out('没有手机来登记；以后再登记：rungic-gateway pair-phone')
+        out(f'没有手机来登记；以后再登记：{command(instance, "pair-phone")}')
         return 1
     finally:
         control.close()
@@ -802,7 +843,8 @@ def status(instance, out=print, ctl=None, linger=None):
         control.close()
     out(f'网关：{state.get("name")}，端口 {state.get("port")}，在运行（身份 {state.get("gatewayId", "")[:16]}）')
     phone = state.get('phone')
-    out(f'手机：{phone["name"]}（{phone.get("model") or "?"}）' if phone else '手机：没登记（rungic-gateway pair-phone）')
+    out(f'手机：{phone["name"]}（{phone.get("model") or "?"}）' if phone else
+        f'手机：没登记（{command(instance, "pair-phone")}）')
     link = state.get('link') or {}
     if link.get('state') == 'up':
         out(f'网关连接：连着，经 {VIA_WORDS.get(link.get("via"), link.get("via"))}，从 {clock(link.get("since"))}（{link.get("host")}）')
@@ -818,8 +860,18 @@ def status(instance, out=print, ctl=None, linger=None):
     except GatewayError:
         enabled = False
     out('一直运行：' + ('是（enable，linger 开着）' if enabled and linger.on() else
-                       f'否（{"没 enable" if not enabled else "linger 关着"}：rungic-gateway install）'))
+                       f'否（{"没 enable" if not enabled else "linger 关着"}：{command(instance, "install")}）'))
     return 0
+
+
+def status_all(out=print, ctl=None, linger=None):
+    """Every instance's status, a blank line between; 3 when one of them is not running."""
+    result = 0
+    for n, port in enumerate(instances() or [DEFAULT_PORT]):
+        if n:
+            out('')
+        result = max(result, status(Instance.of(port), out, ctl, linger))
+    return result
 
 
 def status_cable(instance, out=print):
@@ -828,8 +880,8 @@ def status_cable(instance, out=print):
     except (OSError, ValueError):
         cable = None
     if registered_id(instance) and not known_serials(instance):
-        out('数据线：不走，不知道这台手机是哪个 adb 设备（登记时它没插在这台主机上）：插上它再 rungic-gateway '
-            f'pair-phone，或把它的序列号写进 {instance.cable_allow}（{{"serials": ["…"]}}）')
+        out('数据线：不走，不知道这台手机是哪个 adb 设备（登记时它没插在这台主机上）：插上它再 '
+            f'{command(instance, "pair-phone")}，或把它的序列号写进 {instance.cable_allow}（{{"serials": ["…"]}}）')
     elif not cable:
         out('数据线：还没看过')
     elif not cable.get('adb'):
@@ -959,8 +1011,22 @@ class Linger:
         return ''
 
 
+def unit_of(port):
+    return f'rungic-gateway@{port}.service'
+
+
+def enabled(port, ctl):
+    try:
+        return ctl('is-enabled', unit_of(port)).stdout.strip() == 'enabled'
+    except GatewayError:                  # systemctl's own answer for one that is not
+        return False
+
+
 def install(instance, wait=True, ctl=systemctl, out=print, pair=pair_phone, find=addresses, ready=wait_for_control,
             linger=None, adb=system_adb):
+    """The code, the units and this instance; then every other enabled instance is restarted too: they run
+    the same code."""
+    check_ports(instance)
     linger = linger or Linger()
     copy_code()
     BIN.parent.mkdir(parents=True, exist_ok=True)
@@ -970,6 +1036,26 @@ def install(instance, wait=True, ctl=systemctl, out=print, pair=pair_phone, find
     folder.mkdir(parents=True, exist_ok=True)
     (folder / UNIT).write_text(unit_text())
     (folder / SCREEN_UNIT).write_text(screen_unit_text())
+    ctl('daemon-reload')
+    cable, why = set_up(instance, 'restart', ctl, linger, adb)                # a re-install runs the new code
+    others = restart_others(instance, ctl, ready, out)
+    if not ready(instance):
+        raise GatewayError(f'{unit_of(instance.port)} did not come up: journalctl --user -u {unit_of(instance.port)}')
+    say_installed(instance, cable, why, linger, find, out)
+    if others:
+        raise GatewayError(f'did not come up: {", ".join(others)} (journalctl --user -u {others[0]})')
+    if not wait:
+        return 0
+    if instance.phone.exists():
+        out(f'手机已经登记过；再加一台手机：rungic-gateway add-phone；换手机先 {command(instance, "forget-phone")}，'
+            f'再 {command(instance, "pair-phone")}。')
+        return 0
+    return pair(instance)
+
+
+def set_up(instance, verb, ctl, linger, adb):
+    """The instance's folders, settings, screen login and adb; its unit enabled and `verb`ed (start, restart);
+    linger on. (the line about the cable, why linger stayed off or '')."""
     instance.prepare()
     ensure_settings(instance)
     ensure_screen_config(instance)
@@ -979,24 +1065,58 @@ def install(instance, wait=True, ctl=systemctl, out=print, pair=pair_phone, find
         write_private(instance.adb_file, (json.dumps({'adb': found.prefix, 'port': found.port}) + '\n').encode())
         cable = f'登记时手机插在这台主机上，以后插上就自动走数据线（adb：{found.prefix[0]}）。'
     except (GatewayError, OSError, subprocess.SubprocessError) as e:
-        instance.adb_file.unlink(missing_ok=True)
-        cable = f'没有能用的 adb（{e}）：插在这台主机上也只走 Wi-Fi；装好 adb 后再 install 一次。'
-    unit = f'rungic-gateway@{instance.port}.service'
-    ctl('daemon-reload')
-    ctl('enable', unit)
-    ctl('restart', unit)                      # a re-install runs the new code
+        recorded = recorded_adb(instance)
+        if recorded:                             # its server is not up now, say: the cable follower waits for it
+            cable = f'现在用不了 adb（{e}）：照旧用记下的 {recorded}，它能用了就走数据线。'
+        else:
+            instance.adb_file.unlink(missing_ok=True)
+            cable = f'没有能用的 adb（{e}）：插在这台主机上也只走 Wi-Fi；装好 adb 后再 install 一次。'
+    ctl('enable', unit_of(instance.port))
+    ctl(verb, unit_of(instance.port))
     why = ''
     if not linger.on():
         why = linger.set(True)
         if not why and linger.on():
             write_private(instance.linger_mark, b'install\n')
-    if not ready(instance):
-        raise GatewayError(f'{unit} did not come up: journalctl --user -u {unit}')
+    return cable, why
+
+
+def recorded_adb(instance):
+    """The adb an earlier install recorded for the instance, while it is still there."""
+    try:
+        path = json.loads(instance.adb_file.read_text())['adb'][0]
+    except (OSError, ValueError, KeyError, IndexError, TypeError):
+        return None
+    return path if os.access(path, os.X_OK) else None
+
+
+def restart_others(instance, ctl, ready, out):
+    """Every enabled instance but this one restarted; the units that did not come up."""
+    failed = []
+    for port in instances():
+        if port == instance.port or not enabled(port, ctl):
+            continue
+        try:
+            ctl('restart', unit_of(port))
+            up = ready(Instance.of(port))
+        except GatewayError as e:
+            out(str(e))
+            up = False
+        if up:
+            out(f'端口 {port} 的网关也重启了，跑的是新代码。')
+        else:
+            failed.append(unit_of(port))
+    return failed
+
+
+def say_installed(instance, cable, why, linger, find, out):
     lan, mesh = find()
     out(f'装好了：网关 rungic-gateway@{instance.port}（端口 {instance.port}）。')
     suffix = '' if instance.port == DEFAULT_PORT else f':{instance.port}'
     out(f'  手机的 Rungic 助手里填：{lan or "（没找到局域网地址）"}{suffix if lan else ""}      这台主机的局域网地址')
     out(f'  电脑的 Rungic Link 里填：{mesh}{suffix}' + (f'     在同一个局域网里也可以填 {lan}{suffix}' if lan and mesh != lan else ''))
+    if suffix and DEFAULT_PORT in instances():
+        out(f'    新版的 Link 只填 {mesh} 也行：它列出这台主机上的手机，选这一台。')
     hint = firewall_hint(lan, instance.port)
     if hint:
         out(hint)
@@ -1007,21 +1127,98 @@ def install(instance, wait=True, ctl=systemctl, out=print, pair=pair_phone, find
             f'要一直运行：sudo loginctl enable-linger {linger.user}')
     out(cable)
     status_screen(instance, out)
-    if not wait:
-        return 0
+
+
+def without_phone():
+    """The instances here that wait for a phone (第 0 步's, whose phone is forwarded, does not)."""
+    return [i for i in map(Instance.of, instances()) if not i.phone.exists() and not i.forwarded.exists()]
+
+
+def new_phone_port(free=port_free):
+    """The instance for one more phone: one that has none, else the first two free ports from 47390 on that
+    no instance here has."""
+    waiting = without_phone()
+    if waiting:
+        return waiting[0].port
+    used = instances()
+    for port in range(DEFAULT_PORT, 65535, 2):
+        try:
+            check_ports(Instance.of(port))
+        except GatewayError:
+            continue
+        if port not in used and free(port, '0.0.0.0') and free(port + 1, '0.0.0.0'):
+            return port
+    raise GatewayError('没有空的端口')
+
+
+def add_phone(port=None, wait=True, ctl=systemctl, out=print, pair=pair_phone, find=addresses, ready=wait_for_control,
+              linger=None, adb=system_adb, free=port_free):
+    """One more phone: an instance of its own on the installed code. No other instance is restarted or changed."""
+    if not (LIB / CODE[0]).is_file() or not (unit_dir() / UNIT).is_file():
+        raise GatewayError('还没装，或者装的是旧的：先在 rungic-link 的代码里运行 gateway/bin/rungic-gateway install')
+    instance = Instance.of(port or new_phone_port(free))
     if instance.phone.exists():
-        out('手机已经登记过；换手机先 rungic-gateway forget-phone，再 rungic-gateway pair-phone。')
+        raise GatewayError(f'端口 {instance.port} 的网关已经有手机了：不带 --port，add-phone 自己挑一个空的')
+    linger = linger or Linger()
+    cable, why = set_up(instance, 'start', ctl, linger, adb)
+    if not ready(instance):
+        raise GatewayError(f'{unit_of(instance.port)} did not come up: journalctl --user -u {unit_of(instance.port)}')
+    say_installed(instance, cable, why, linger, find, out)
+    return pair(instance) if wait else 0
+
+
+def phone_name(instance):
+    try:
+        return json.loads(instance.phone.read_text()).get('name') or '?'
+    except (OSError, ValueError, AttributeError):
+        return '?'
+
+
+def which_instance(verb, empty=False):
+    """The instance a command about one phone means when no --port was given: with `empty` one that waits for a
+    phone; the only one with a phone; the default one when none has. GatewayError listing them when several have."""
+    if empty and without_phone():
+        return without_phone()[0]
+    phones = [i for i in map(Instance.of, instances()) if i.phone.exists()]
+    if len(phones) > 1:
+        listed = '；'.join(f'「{phone_name(i)}」rungic-gateway --port {i.port} {verb}' for i in phones)
+        raise GatewayError(f'这台主机上有几台手机，要说是哪一台：{listed}')
+    return phones[0] if phones else Instance.of(DEFAULT_PORT)
+
+
+def confirm(ports, words, out=print):
+    """`rungic-link confirm` on whichever of `ports` waits with exactly these digits: each gateway compares them
+    with its own request, so the others are left as they are."""
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(gateway_tree()))
+    from rungic_link.cli import CONFIRM_FAILURES
+    code = ''.join(words).replace(' ', '')
+    if not re.fullmatch('[0-9]{6}', code):
+        raise GatewayError(CONFIRM_FAILURES['invalid'])
+    refused, silent = set(), []
+    for port in ports:
+        instance = Instance.of(port)
+        try:
+            control = Control(instance, 3)
+        except GatewayError:
+            continue                      # not running: nobody waits there
+        try:
+            reply = control.request('confirm-code', wait=3, code=code)
+        except (GatewayError, OSError, ValueError) as e:
+            if getattr(e, 'code', None) in ('not_found', 'rejected'):
+                refused.add(e.code)
+            else:
+                silent.append(f'端口 {port}：{e}')
+            continue
+        finally:
+            control.close()
+        out(f'数字一致，已确认：{reply["name"]}（{reply["computerId"][:16]}）和「{phone_name(instance)}」（端口 {port}）配对。')
         return 0
-    return pair(instance)
-
-
-def instances_root():
-    return Path(os.environ.get('XDG_DATA_HOME') or Path.home() / '.local/share') / 'rungic-gateway'
-
-
-def instances():
-    root = instances_root()
-    return sorted(int(p.name) for p in root.glob('*') if p.name.isdigit()) if root.is_dir() else []
+    if 'rejected' in refused:
+        raise GatewayError(CONFIRM_FAILURES['rejected'])
+    if not refused:
+        raise GatewayError('；'.join(silent) or '网关没在运行。')
+    raise GatewayError('；'.join([CONFIRM_FAILURES['not_found'], *silent]))
 
 
 def uninstall(purge=False, ctl=systemctl, out=print, adb=None, linger=None):
@@ -1286,10 +1483,13 @@ def start_cable_follower(instance, log=lambda line: print(line, file=sys.stderr,
 def main(argv=None):
     parser = argparse.ArgumentParser(prog='rungic-gateway', description=__doc__.split('\n')[0],
                                      formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
-    parser.add_argument('--port', type=int, default=DEFAULT_PORT)
+    parser.add_argument('--port', type=int, help=f'the instance (default: {DEFAULT_PORT})')
     commands = parser.add_subparsers(dest='command', required=True)
     installing = commands.add_parser('install')
     installing.add_argument('--no-wait', action='store_true', help='do not wait for the phone to register')
+    adding = commands.add_parser('add-phone')
+    adding.add_argument('--no-wait', action='store_true', help='do not wait for the phone to register')
+    commands.add_parser('confirm').add_argument('digits', nargs='+')
     commands.add_parser('uninstall').add_argument('--purge', action='store_true')
     serving = commands.add_parser('serve')
     serving.add_argument('--verbose', action='store_true')
@@ -1307,7 +1507,11 @@ def main(argv=None):
     commands.add_parser('link').add_argument('args', nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
     try:
-        instance = Instance.of(args.port)
+        instance = Instance.of(args.port or DEFAULT_PORT)
+        if args.command == 'add-phone':
+            return add_phone(args.port, wait=not args.no_wait)
+        if args.command == 'confirm':
+            return confirm([args.port] if args.port else instances(), args.digits)
         if args.command == 'install':
             return install(instance, wait=not args.no_wait)
         if args.command == 'uninstall':
@@ -1317,11 +1521,11 @@ def main(argv=None):
                 adb = None                          # no adb server here: no cable path to remove either
             return uninstall(args.purge, adb=adb)
         if args.command == 'pair-phone':
-            return pair_phone(instance)
+            return pair_phone(instance if args.port else which_instance('pair-phone', empty=True))
         if args.command == 'forget-phone':
-            return forget_phone(instance)
+            return forget_phone(instance if args.port else which_instance('forget-phone'))
         if args.command == 'status':
-            return status(instance)
+            return status(instance) if args.port else status_all()
         if args.command == 'install-host':
             install_host(args.archive)
             return 0

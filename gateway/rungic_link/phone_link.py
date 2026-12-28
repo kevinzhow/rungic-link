@@ -27,6 +27,10 @@ socket, no token, and Link hears nothing of it (no phoneLink): the services are 
 backends, helper or not. 登记 is confirmed by whoever holds pairing mode on the control socket (the phone's
 连接电脑 page), so by touch.
 
+Several phones on one host are several instances of this gateway, one phone each. RUNGIC_USER_RUNTIME_DIR
+(set by `rungic-gateway serve`) is where their control sockets are: `phones` asks them for the list in
+rl-pair/1's `info` (docs/123 §4).
+
 phone.json (0600, in RUNGIC_PHONE_LINK): the one registered phone, with its certificate. The TLS
 context trusts it next to the paired computers, but it is accepted only on these ALPNs, and a computer's
 certificate only on Link's. The services token the helper hands over (only when its SHA-256 differs from
@@ -77,6 +81,10 @@ IDLE_WANTED = 2
 # pairing for PAIR_PAUSE_S (docs/123 §10: Link says “10 分钟后再试” for `busy` “too many …”).
 PAIR_WAIT_S, PAIR_FAILS, PAIR_PAUSE_S = float(pairing.TIMEOUT_S), 3, 600.0
 REGISTER_S = 120.0           # 登记: both sides' answers, from register.begin (the helper waits as long)
+# The other gateways on this host: rungic-gateway's folders in the user's runtime folder (Instance.runtime).
+RUNTIME_ENV = 'RUNGIC_USER_RUNTIME_DIR'
+SIBLINGS = 'rungic-gateway-*/rungic-link.sock'
+SIBLING_WAIT_S = 0.5             # all asked at once: `info` waits no longer than this for a hung one
 CONTROL_OPS = ('phone.status', 'phone.register', 'phone.answer', 'phone.forget')
 
 
@@ -117,6 +125,31 @@ def printable(value, longest, what, required=True):
     if not isinstance(value, str) or not value.strip() or len(value) > longest:
         raise PhoneError('invalid', f'{what} must be 1 to {longest} characters')
     return ''.join(c for c in value.strip() if c.isprintable())
+
+
+async def sibling_phone(control):
+    """Another gateway's entry in `phones`, from phone.status on its control socket; None when it has no phone
+    or gives no proper answer within SIBLING_WAIT_S."""
+    writer = None
+
+    async def ask():
+        nonlocal writer
+        reader, writer = await asyncio.open_unix_connection(str(control))
+        writer.write(encode({'id': 1, 'op': 'phone.status'}))
+        await writer.drain()
+        return json.loads(await reader.readline())
+    try:
+        state = await asyncio.wait_for(ask(), SIBLING_WAIT_S)
+        if not state.get('phone'):
+            return None
+        return {'name': str(state['name']), 'phoneId': str(state['gatewayId']), 'port': int(state['port']),
+                'connected': state['link']['state'] == 'up', 'pairing': state.get('pairing') is True}
+    except (asyncio.TimeoutError, OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        log.debug('no phone from %s: %s', control, e.__class__.__name__)
+        return None
+    finally:
+        if writer is not None:
+            writer.close()
 
 
 class PhoneStore:
@@ -312,8 +345,10 @@ class PhoneLink:
 
     def __init__(self, gateway, folder, services_socket=None, token_file=None, *, ping_after=PING_AFTER_S,
                  dead_after=DEAD_AFTER_S, register_timeout=REGISTER_S, open_wait=OPEN_WAIT_S,
-                 stream_wait=STREAM_WAIT_S, hello_timeout=15.0, pair_wait=PAIR_WAIT_S, pair_pause=PAIR_PAUSE_S):
+                 stream_wait=STREAM_WAIT_S, hello_timeout=15.0, pair_wait=PAIR_WAIT_S, pair_pause=PAIR_PAUSE_S,
+                 user_runtime=None):
         self.gateway = gateway
+        self.user_runtime = Path(user_runtime) if user_runtime else None     # None: no other gateways (confirm only)
         self.confirm_only = services_socket is None
         self.pair_wait = pair_wait
         if not self.confirm_only:       # there the phone's own pairing page keeps its own
@@ -360,7 +395,7 @@ class PhoneLink:
         token = environ.get(TOKEN_FILE_ENV)
         if not (folder and services and token):
             raise RuntimeError(f'网关模式 needs {ENV}, {SERVICES_LINK_ENV} and {TOKEN_FILE_ENV} (rungic-gateway serve sets them)')
-        return cls(gateway, folder, services, token)
+        return cls(gateway, folder, services, token, user_runtime=environ.get(RUNTIME_ENV))
 
     # ---- the gateway's side ------------------------------------------------------------------
     def trust(self):
@@ -371,6 +406,21 @@ class PhoneLink:
         """phoneLink of hello and device.status (docs/123 §10); None (left out) when confirm only: Link would
         take `down` for a phone out of reach."""
         return None if self.confirm_only else dict(self.link)
+
+    async def phones(self):
+        """`phones` of rl-pair/1's info (docs/123 §4): the phone of each gateway running on this host, by
+        port, this one's included; None (left out) unless another gateway here has a phone. Asked afresh
+        each time: a gateway that is stopped, dead or hung is simply not in it."""
+        if self.user_runtime is None:
+            return None
+        others = [path for path in self.user_runtime.glob(SIBLINGS) if path != self.gateway.paths.control]
+        found = [p for p in await asyncio.gather(*map(sibling_phone, others)) if p is not None]
+        if not found:
+            return None
+        if self.store.phone:
+            found.append({'name': self.gateway.name, 'phoneId': self.gateway.phone_id, 'port': self.gateway.port,
+                          'connected': self.link['state'] == 'up', 'pairing': self.pairing_open()})
+        return sorted(found, key=lambda p: p['port'])
 
     def set_link(self, state, via=None, host=None):
         self.link = {'state': state, 'via': via, 'since': now_ms(), 'host': host}
@@ -783,6 +833,7 @@ class PhoneLink:
                 await write(ok(request_id, phone={k: v for k, v in phone.items() if k != 'cert'} if phone else None,
                                link=self.status(), token=self.token_file.is_file(),
                                registering=self.registrar is not None, idle=len(self.idle),
+                               pairing=self.pairing_open(),
                                name=self.gateway.name, gatewayId=self.gateway.phone_id, port=self.gateway.port))
             elif op == 'phone.register':
                 if self.registrar is not None and self.registrar.write is not write:

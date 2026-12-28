@@ -4,13 +4,18 @@ library;
 
 /// `info` on `rl-pair/1` (§4 step 1).
 class PhoneInfo {
-  const PhoneInfo({required this.name, required this.phoneId, required this.pairing, this.version = 1});
+  const PhoneInfo({required this.name, required this.phoneId, required this.pairing, this.version = 1,
+                   this.phones = const []});
 
   factory PhoneInfo.fromJson(Map<String, Object?> json) => PhoneInfo(
     name: json['name'] as String? ?? '',
     phoneId: json['phoneId'] as String,
     pairing: json['pairing'] as bool? ?? false,
     version: json['v'] as int? ?? 1,
+    phones: [
+      if (json['phones'] case final List<Object?> phones)
+        for (final phone in phones) ?HostPhone.maybe(phone),
+    ],
   );
 
   final String name;
@@ -19,6 +24,38 @@ class PhoneInfo {
   /// Whether the phone's pairing page is open right now.
   final bool pairing;
   final int version;
+
+  /// The phones on the gateway's host, by port; empty when it lists none (one phone there, or an older gateway).
+  final List<HostPhone> phones;
+}
+
+/// One of `info`'s `phones` (§4 step 1): a phone whose gateway runs on the host that answered, each on a
+/// port of its own. Only a hint of where to pair: the phone dialled is held to [phoneId].
+class HostPhone {
+  const HostPhone({required this.name, required this.phoneId, required this.port, this.connected = false,
+                   this.pairing = false});
+
+  /// Null for an entry that names no phone to dial.
+  static HostPhone? maybe(Object? json) => switch (json) {
+    {'phoneId': final String phoneId, 'port': final int port} when port > 0 && port < 65536 => HostPhone(
+      name: json['name'] is String ? json['name']! as String : '',
+      phoneId: phoneId,
+      port: port,
+      connected: json['connected'] == true,
+      pairing: json['pairing'] == true,
+    ),
+    _ => null,
+  };
+
+  final String name;
+  final String phoneId;
+  final int port;
+
+  /// Whether the phone is linked to its gateway.
+  final bool connected;
+
+  /// Whether it takes a pairing now: [connected] and not paused.
+  final bool pairing;
 }
 
 /// `device.status`, and the `device` of `hello` (§5.1). Every field may be missing: the

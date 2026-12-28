@@ -40,14 +40,14 @@ String problemText(GatewayProblem p, GatewayStatus g, {String? typedHost}) {
     'not_phone_gateway' => '$host:${p.port ?? 47390} 上不是能收手机的 Rungic 网关：要填装了 rungic-gateway 的 Linux 主机。',
     'not_pairing' => '$gw 现在没在等手机登记：在 $gw 上运行 rungic-gateway pair-phone，再点「连接」。',
     'declined' => '没登记：两边数字不一样，说明连到的不是 $gw，或者中间有东西改了连接。检查地址后再试。',
-    'has_phone' => '$gw 上的网关已经登记了「${p.phone ?? '另一台手机'}」，一个网关只接一台手机。在 $gw 上先运行 rungic-gateway forget-phone，'
-        '或者给这台手机另装一个网关（install --port 47391），这里填 ${hostOnly(host)}:47391。',
+    'has_phone' => '$gw 上的网关已经登记了「${p.phone ?? '另一台手机'}」，一个网关只接一台手机。再加这一台：在 $gw 上运行 rungic-gateway add-phone，'
+        '这里填它给出的地址，带上端口。要换掉那一台：先在 $gw 上运行 rungic-gateway forget-phone。',
     'busy' => '$gw 上的网关正忙：另一台手机正在登记，或者这里失败太多次了。等 10 分钟再试。',
     'mismatch' => '这个地址上的网关不是登记过的 $gw：身份对不上。$gw 重装过网关就点「重新登记」，不清楚就先别连。',
     'not_recognized' => '$gw 不认这台手机了（在 $gw 上移除过）：要用就重新登记。',
     'no_network' => '手机现在没有网络：连上 Wi-Fi 或插在 $gw 上，就会自己连。',
     'lost' => '和 $gw 的网关连接断了。',
-    'invalid_address' => '这不是地址：填 IP 或名字，可以带 :端口，比如 192.0.2.5 或 192.0.2.5:47391。',
+    'invalid_address' => '这不是地址：填 IP 或名字，可以带 :端口，比如 192.0.2.5 或 192.0.2.5:47392。',
     _ => '没连上：${p.message ?? p.code}',
   };
 }

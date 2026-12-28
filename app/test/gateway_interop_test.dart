@@ -107,6 +107,41 @@ void main() {
     );
   }, skip: skip, timeout: const Timeout(Duration(minutes: 2)));
 
+  // covers: desktop.rungic-link-mac/E1
+  test('two gateways on one host: the one asked lists no phones, the phone picked is held to its certificate', () async {
+    Future<({String id, Endpoint where, StreamIterator<String> lines})> start() async {
+      final gateway = await Process.start('python3', [fixture.path]);
+      addTearDown(() async {
+        await gateway.stdin.close();
+        await gateway.exitCode.timeout(const Duration(seconds: 10), onTimeout: () {
+          gateway.kill();
+          return -1;
+        });
+      });
+      final errors = StringBuffer();
+      gateway.stderr.transform(utf8.decoder).listen(errors.write);
+      final lines = StreamIterator(gateway.stdout.transform(utf8.decoder).transform(const LineSplitter()));
+      if (!await lines.moveNext().timeout(const Duration(seconds: 30))) fail('the gateway exited: $errors');
+      final listening = jsonDecode(lines.current) as Map<String, Object?>;
+      return (id: listening['phoneId'] as String, where: Endpoint('127.0.0.1', listening['port'] as int), lines: lines);
+    }
+
+    final a = await start();
+    final b = await start();
+    final computer = LinkIdentity.generate();
+    // A gateway in the phone (no 网关模式) never sends `phones` (§4): the address is that phone.
+    expect(await phonesAt(a.where, computer), isEmpty);
+    await expectLater(
+      PendingPairing.start(a.where, computer, name: '书房的 MacBook', expect: b.id),
+      throwsA(isA<LinkError>().having((e) => e.code, 'code', 'wrong_phone')),
+    );
+    final pending = await PendingPairing.start(b.where, computer, name: '书房的 MacBook', expect: b.id);
+    final paired = pending.confirm();
+    expect(await b.lines.moveNext().timeout(const Duration(seconds: 30)), isTrue);
+    expect(jsonDecode(b.lines.current), containsPair('code', pending.code));
+    expect(((await paired).phoneId, (await paired).endpoint), (b.id, b.where));
+  }, skip: skip, timeout: const Timeout(Duration(minutes: 2)));
+
   // covers: desktop.rungic-link-mac/E3
   test('a computer the phone has removed is told so; a phone not there is only offline', () async {
     // 2026-12-23, a phone in 网关模式: Rungic 助手 removed this computer, the gateway refused its certificate
