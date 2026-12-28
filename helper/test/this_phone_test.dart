@@ -169,17 +169,17 @@ void main() {
     expect(find.text('地址填这台手机的 IP'), findsOneWidget);
   });
 
-  testWidgets('the confirm page shows every grant: 远程桌面 ticked, Android 画面 not (as 连接电脑)', (tester) async {
+  testWidgets('the confirm page shows every grant, all ticked (as 连接电脑)', (tester) async {
     final native = await pumpHelper(tester, onThisPhone(localConnected, pairing: localPairing(request: desktopRequest)));
     await settle(tester);
     expect(find.text('615 027'), findsOneWidget);
-    for (final (title, on) in [('短信', true), ('电话和通话声音', true), ('远程桌面', true), ('Android 画面', false)]) {
+    for (final (title, on) in [('短信', true), ('电话和通话声音', true), ('远程桌面', true), ('Android 画面', true)]) {
       expect(tester.widget<RToggleRow>(find.widgetWithText(RToggleRow, title)).value, on, reason: title);
     }
     expect(find.text('Mac'), findsOneWidget);
     expectOwnWordsOnly(tester, 'the confirm page');
     await tester.tap(find.text('一致'));
-    expect(native.calls.last, 'pairConfirm 7 accept sms,calls,desktop');
+    expect(native.calls.last, 'pairConfirm 7 accept sms,calls,android,desktop');
     for (final (end, text) in [('paired', '配对好了：「我的 MacBook」能用这台手机了。'), ('dropped', '没配对「我的 MacBook」：和网关的连接断了。')]) {
       native.emit(onThisPhone(localConnected, pairing: localPairing(outcome: PairOutcome(end, name: '我的 MacBook'))));
       await settle(tester);

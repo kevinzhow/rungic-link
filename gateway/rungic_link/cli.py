@@ -25,7 +25,7 @@ import sys
 import time
 
 from .identity import Paths, PeerStore
-from .protocol import OPT_IN, encode
+from .protocol import encode
 
 GRANT_NAMES = {'sms': '短信', 'calls': '电话', 'desktop': '远程桌面', 'android': 'Android 画面与控制'}
 
@@ -102,15 +102,11 @@ def pair(paths, ask=input):
                 quiet.add(number)        # its connection is gone already, or that computer started again
                 continue
             code = event['code']
-            grants = [g for g in event['grants'] if g not in OPT_IN]
+            grants = event['grants']
             print(f'\n电脑：{event["name"]}（{event["platform"]}，{event["computerId"][:16]}）\n'
                   f'配对码：{code[:3]} {code[3:]}\n'
                   f'允许：{"、".join(GRANT_NAMES.get(g, g) for g in grants)}', flush=True)
             answer = ask('与电脑上显示的一致吗？[y/N] ').strip().lower() in ('y', 'yes', '是')
-            # Not ticked by default (docs/124 D4): each asked for on its own.
-            for extra in (g for g in event['grants'] if g in OPT_IN and answer):
-                if ask(f'也允许{GRANT_NAMES.get(extra, extra)}吗？手机里所有应用的内容都会在电脑上看到 [y/N] ').strip().lower() in ('y', 'yes', '是'):
-                    grants.append(extra)
             queue += control.waiting()
             if any(ended(number, e) for e in queue):
                 quiet.add(number)        # it died while the person was reading

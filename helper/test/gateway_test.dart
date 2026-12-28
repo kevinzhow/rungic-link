@@ -321,15 +321,15 @@ void main() {
       expect(find.text('615 027'), findsOneWidget);
       expect(tester.widget<RToggleRow>(find.widgetWithText(RToggleRow, '短信')).value, isTrue);
       expect(tester.widget<RToggleRow>(find.widgetWithText(RToggleRow, '电话和通话声音')).value, isTrue);
-      expect(tester.widget<RToggleRow>(find.widgetWithText(RToggleRow, 'Android 画面')).value, isFalse);
+      expect(tester.widget<RToggleRow>(find.widgetWithText(RToggleRow, 'Android 画面')).value, isTrue);
       await tester.tap(find.text('一致'));
-      expect(native.calls.last, 'pairConfirm 3 accept sms,calls');
-      // Android 画面 switched on, 短信 off, before 一致 goes along.
+      expect(native.calls.last, 'pairConfirm 3 accept sms,calls,android');
+      // Android 画面 and 短信 switched off before 一致 go along.
       await tester.tap(find.text('Android 画面'));
       await tester.tap(find.text('短信'));
       await tester.pump();
       await tester.tap(find.text('一致'));
-      expect(native.calls.last, 'pairConfirm 3 accept calls,android');
+      expect(native.calls.last, 'pairConfirm 3 accept calls');
       native.emit(pairingWith(pairingAt(request: const PairRequest(id: 3, name: '我的 MacBook', platform: 'macos',
           code: '615027', grants: ['sms', 'calls', 'android'], accepted: true))));
       await shown(tester);
@@ -448,7 +448,7 @@ void main() {
           inView(tester, find.text(text));
         }
         await tester.tap(find.text('一致'));
-        expect(native.calls.last, 'pairConfirm 3 accept sms,calls');
+        expect(native.calls.last, 'pairConfirm 3 accept sms,calls,android');
         await tester.tap(find.text('不一致'));
         expect(native.calls.last, 'pairConfirm 3 decline ');
       });

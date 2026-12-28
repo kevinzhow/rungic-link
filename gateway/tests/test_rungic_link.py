@@ -1551,7 +1551,7 @@ def test_the_command_line_pairs_lists_and_forgets(home, monkeypatch, capsys):
 
         def ask(prompt):
             asked.append(prompt)
-            return 'y' if len(asked) == 1 else ''          # the code matches; Android's screen not allowed
+            return 'y'
         thread = threading.Thread(target=lambda: outcome.setdefault('code', cli.pair(paths, ask)))
         thread.start()
         deadline = time.monotonic() + 5
@@ -1561,9 +1561,10 @@ def test_the_command_line_pairs_lists_and_forgets(home, monkeypatch, capsys):
         assert client.info(running.where)['pairing'] is True
         paired = client.pair(running.where, 'Kevin 的 MacBook', 'macos')
         thread.join(5)
-        assert outcome['code'] == 0 and len(asked) == 2 and 'Android' in asked[1]
-        assert paired['grants'] == ['sms', 'calls', 'desktop'], 'Android is not ticked by default (docs/124 D4)'
+        assert outcome['code'] == 0 and len(asked) == 1
+        assert paired['grants'] == ['sms', 'calls', 'desktop', 'android'], 'everything is allowed by default (2026-12-29)'
         shown = capsys.readouterr().out
+        assert '允许：短信、电话、远程桌面、Android 画面与控制' in shown
         assert f'配对码：{paired["code"][:3]} {paired["code"][3:]}' in shown and 'Kevin 的 MacBook' in shown
         assert f'已配对：Kevin 的 MacBook（{client.id[:16]}）' in shown
         deadline = time.monotonic() + 5
@@ -1571,14 +1572,14 @@ def test_the_command_line_pairs_lists_and_forgets(home, monkeypatch, capsys):
             time.sleep(0.02)
         assert client.info(running.where)['pairing'] is False          # the command ended: pairing mode ends
         assert cli.main(['peers']) == 0 and client.id[:16] in capsys.readouterr().out
-        assert cli.main(['allow', client.id[:8], 'android']) == 0
-        assert PeerStore(paths.peers).get(client.id)['grants'] == ['sms', 'calls', 'desktop', 'android']
         connection, hello = client.control(running.where)
         assert hello['grants'] == ['sms', 'calls', 'desktop', 'android']
         assert cli.main(['deny', client.id[:8], 'android']) == 0, 'stopping a grant cuts the computer off'
         with pytest.raises((LinkFailure, ConnectionError, ssl.SSLError)):
             connection.receive()
         assert PeerStore(paths.peers).get(client.id)['grants'] == ['sms', 'calls', 'desktop']
+        assert cli.main(['allow', client.id[:8], 'android']) == 0
+        assert PeerStore(paths.peers).get(client.id)['grants'] == ['sms', 'calls', 'desktop', 'android']
         assert cli.main(['allow', client.id[:8], 'photos']) == 1
         connection, _ = client.control(running.where)
         assert cli.main(['forget', client.id[:8]]) == 0
@@ -1623,7 +1624,7 @@ def test_the_page_turns_rungic_link_on_and_pairs_through_the_gateways_confirmer(
         opened = page.mode.open()
         assert asked == [('enable', '--now', 'rungic-link.service')], 'Rungic Link is off by default: the page enables it'
         assert opened['started'] is True and opened['name'] == 'G100' and opened['shownName'] == 'G100'
-        assert opened['grants'] == list(protocol.GRANTS) and opened['optIn'] == ['android'] and opened['peers'] == []
+        assert opened['grants'] == list(protocol.GRANTS) and opened['optIn'] == [] and opened['peers'] == []
         assert opened['addresses'] == [], 'listening on loopback (shared network): not reachable from the LAN'
         assert running.gateway.confirmer is not None
         client = Client(root / 'computer')
@@ -1814,8 +1815,8 @@ def test_the_command_line_asks_only_about_the_newest_attempt(home, capsys):
     fake = FakeControl(paths.control, at_start=[confirm_event(1, '166029'), ended('failed', 1), confirm_event(2, '063859')],
                        on_answer={2: [ended('paired', 2)]})
     asked = []
-    assert run_pair(paths, answers(asked, 'y', '')) == 0
-    assert len(asked) == 2 and 'Android' in asked[1]                   # the code once, then Android's screen
+    assert run_pair(paths, answers(asked, 'y')) == 0
+    assert len(asked) == 1
     shown = capsys.readouterr().out
     assert '063 859' in shown and '166 029' not in shown and '未配对' not in shown
     assert [f['request'] for f in fake.received if f.get('op') == 'confirm'] == [2]
@@ -1828,9 +1829,9 @@ def test_the_command_line_shows_only_the_latest_code_of_one_computer(home, capsy
     fake = FakeControl(paths.control, at_start=[confirm_event(1, '166029'), confirm_event(2, '063859')],
                        on_answer={2: [ended('failed', 1), ended('paired', 2)]})
     asked = []
-    assert run_pair(paths, answers(asked, 'y', '')) == 0
+    assert run_pair(paths, answers(asked, 'y')) == 0
     shown = capsys.readouterr().out
-    assert len(asked) == 2 and '063 859' in shown and '166 029' not in shown and '未配对' not in shown
+    assert len(asked) == 1 and '063 859' in shown and '166 029' not in shown and '未配对' not in shown
     assert [f['request'] for f in fake.received if f.get('op') == 'confirm'] == [2]
 
 
@@ -1847,11 +1848,11 @@ def test_an_answer_to_an_attempt_that_died_meanwhile_is_not_counted(home, capsys
         if not asked and gone_before_answer:
             fake.send(*later)                  # the connection died while the person was reading
         asked.append(prompt)
-        return ['y', 'y', ''][len(asked) - 1]
+        return 'y'
     assert run_pair(paths, ask) == 0
     shown = capsys.readouterr().out
     assert shown.count('这次配对已经断开，不用回答；等电脑重新发起。') == 1 and '未配对' not in shown
-    assert '063 859' in shown and len(asked) == 3
+    assert '063 859' in shown and len(asked) == 2
     sent = [f['request'] for f in fake.received if f.get('op') == 'confirm']
     assert sent == ([2] if gone_before_answer else [1, 2])
 

@@ -51,9 +51,8 @@ String grantWord(String grant) => switch (grant) {
   _ => grant,
 };
 
-/// What a pairing grant's toggle is called, and whether it is on by default (Link's OPT_IN: android).
+/// What a pairing grant's toggle is called. All are on until the person turns one off.
 String grantToggleWord(String grant) => grant == 'calls' ? '电话和通话声音' : grantWord(grant);
-bool grantOnByDefault(String grant) => grant != 'android';
 
 /// The pause in a row's subtitle: "暂停到 11:15：连着 3 次没配上".
 String pausedLine(PairingStatus p, DateTime now) =>
@@ -184,7 +183,7 @@ class _PairConfirmPageState extends State<PairConfirmPage> {
       _request = r.id;
       _grants
         ..clear()
-        ..addEntries([for (final grant in r.grants) MapEntry(grant, grantOnByDefault(grant))]);
+        ..addEntries([for (final grant in r.grants) MapEntry(grant, true)]);
     }
     final name = r.name.isEmpty ? '一台电脑' : r.name;
     final shown = [for (final grant in const ['sms', 'calls', 'android', 'desktop']) if (r.grants.contains(grant)) grant];
