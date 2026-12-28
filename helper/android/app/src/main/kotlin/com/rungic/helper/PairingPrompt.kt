@@ -27,7 +27,7 @@ object PairingPrompt {
     private var posted: PairingDesk.Request? = null
     private var decided: Int? = null
 
-    fun update(context: Context, request: PairingDesk.Request?, host: String, inFront: Boolean) {
+    fun update(context: Context, request: PairingDesk.Request?, host: String?, inFront: Boolean) {
         val manager = context.getSystemService(NotificationManager::class.java)
         val firstLook = request != null && decided != request.id
         if (request != null) decided = request.id
@@ -46,7 +46,8 @@ object PairingPrompt {
             spaced(request.code), name)
         val builder = Notification.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_helper)
-            .setContentTitle(context.getString(R.string.pair_request_title, name, host))
+            .setContentTitle(if (host == null) context.getString(R.string.pair_request_title_here, name)
+                else context.getString(R.string.pair_request_title, name, host))
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))
             .setVisibility(Notification.VISIBILITY_PUBLIC)

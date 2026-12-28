@@ -225,3 +225,34 @@ const backgroundFine = BackgroundStatus(batteryExempt: true);
 
 /// [gatewayUp] with 后台运行 as [b].
 HelperStatus inBackground(BackgroundStatus b) => withGateway(gatewayConnected, pairing: pairingOpen, background: b);
+
+// ---------------------------------------------------------------- the gateway on this phone (docs/123 §10a)
+
+/// The G100: nothing of the 本机服务 or the 授权方式 set up here, the gateway is on the phone itself.
+HelperStatus onThisPhone(GatewayStatus g, {PairingStatus pairing = const PairingStatus(local: true), bool notifications = true,
+    BackgroundStatus? background}) =>
+    HelperStatus(notifications: notifications, onWifi: true, gateway: g, pairing: pairing, background: background);
+
+const localFound = GatewayStatus(local: true);
+
+final localConnected = GatewayStatus(local: true, configured: true, address: '127.0.0.1', addressFull: '127.0.0.1:47390',
+    host: 'container', phase: GatewayPhase.connected, via: 'local', since: at1041, token: 'none');
+
+GatewayStatus localNot(GatewayPhase phase, [GatewayProblem? problem]) => GatewayStatus(local: true, configured: true,
+    address: '127.0.0.1', addressFull: '127.0.0.1:47390', host: 'container', phase: phase,
+    since: phase == GatewayPhase.retrying ? DateTime(2026, 12, 23, 11, 1) : null, problem: problem);
+
+GatewayStatus localRegistering(GatewayRegistration r) => GatewayStatus(local: true, registration: r);
+
+/// Every grant the G100's gateway offers.
+const desktopRequest = PairRequest(id: 7, name: '我的 MacBook', platform: 'macos', code: '615027',
+    grants: ['sms', 'calls', 'desktop', 'android']);
+
+PairingStatus localPairing({PairGate gate = PairGate.open, DateTime? until, PairRequest? request, PairOutcome? outcome,
+    bool available = true, String? address = '192.0.2.77'}) => PairingStatus(
+  configured: true, available: available, local: true, address: address, host: 'container', gate: gate, until: until,
+  request: request, outcome: outcome, peers: const [macBook],
+);
+
+/// Connected: pairing shows up here by itself.
+final localUp = onThisPhone(localConnected, pairing: localPairing(), background: backgroundFine);

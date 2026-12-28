@@ -42,7 +42,7 @@ class HelperChannel(private val activity: Activity, messenger: BinaryMessenger, 
     /** Rows that change with time alone (a host's heartbeat going quiet) need a fresh status now and then. */
     private val tick = object : Runnable {
         override fun run() {
-            send()
+            refresh()
             main.postDelayed(this, TICK_MS)
         }
     }
@@ -64,6 +64,7 @@ class HelperChannel(private val activity: Activity, messenger: BinaryMessenger, 
         HelperState.observe(linkListener) // sends the first status
         if (confirmOnly) return
         Pairing.source.refreshPeers()
+        GatewayHub.lookHere(activity)
         Thread({ HelperState.reconcile(activity.applicationContext) }, "rungic-helper-reconcile").start()
     }
 
@@ -82,7 +83,10 @@ class HelperChannel(private val activity: Activity, messenger: BinaryMessenger, 
     }
 
     /** Back from Settings (permissions, 开发者选项): what changed there has no callback. */
-    fun refresh() = send()
+    fun refresh() {
+        if (sink != null && !confirmOnly) GatewayHub.lookHere(activity)
+        send()
+    }
 
     private fun send() {
         main.post { sink?.success(status()) }

@@ -192,6 +192,26 @@ void main() {
     }
   }, skip: skip);
 
+  // The gateway on this phone itself (docs/123 §10a).
+  testWidgets('Rungic 助手: the gateway on this phone', (tester) async {
+    final retrying = onThisPhone(localNot(GatewayPhase.retrying, const GatewayProblem('refused', host: '127.0.0.1', port: 47390)),
+        pairing: localPairing(available: false), background: backgroundFine);
+    await shot(tester, 'h1-home-found', onThisPhone(localFound));
+    await shot(tester, 'h2-steps', onThisPhone(localFound), then: tap(tester, '登记'));
+    await shot(tester, 'h3-digits', onThisPhone(localFound), then: (native) async {
+      await tap(tester, '登记')(native);
+      await tester.tap(find.text('登记').last);
+      native.emit(onThisPhone(localRegistering(const GatewayRegistration(state: 'code', via: 'local', code: '482913'))));
+      await tester.pump();
+    });
+    await shot(tester, 'h4-home-up', localUp);
+    await shot(tester, 'h4-home-up-dark', localUp, look: Brightness.dark);
+    await shot(tester, 'h5-home-down', retrying);
+    await shot(tester, 'h6-detail', localUp, then: tap(tester, '连着'));
+    await shot(tester, 'h7-pair-page', localUp, then: tap(tester, '配对新设备'));
+    await shot(tester, 'h8-confirm', onThisPhone(localConnected, pairing: localPairing(request: desktopRequest)));
+  }, skip: skip);
+
   // The X70 in landscape (2780 × 1264 at 3×, 2026-12-23 12:57Z): the confirm page's answer in view;
   // a paired computer that never connected (no address).
   testWidgets('Rungic 助手: 网关模式 landscape confirm and an offline peer', (tester) async {

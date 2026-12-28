@@ -58,6 +58,8 @@
     <string name="gateway_line">%1$s：%2$s</string>
     <string name="gateway_connected_wifi">连着 · 经 Wi-Fi</string>
     <string name="gateway_connected_usb">连着 · 经数据线</string>
+    <string name="gateway_connected_here">连着</string>
+    <string name="this_phone">这台手机</string>
     <string name="gateway_connecting">正在连…</string>
     <string name="gateway_retrying">连不上，正在重试</string>
     <string name="gateway_mismatch">身份对不上：这个地址上的网关不是登记过的，没有再连</string>
@@ -65,6 +67,7 @@
     <!-- A Rungic Link computer asks to pair through the gateway (PairingPrompt). -->
     <string name="channel_pair_request">配对新设备</string>
     <string name="pair_request_title">「%1$s」想经 %2$s 连这台手机</string>
+    <string name="pair_request_title_here">「%1$s」想连这台手机</string>
     <string name="pair_request_text">数字 %1$s：和「%2$s」上的一样就点开，点「一致」</string>
     <string name="pair_request_accepted">数字 %1$s：已点「一致」，等「%2$s」也点</string>
     <string name="pair_request_someone">一台电脑</string>

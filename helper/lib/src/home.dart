@@ -68,7 +68,7 @@ class _HomePageState extends State<HomePage> {
           padding: const EdgeInsets.fromLTRB(RungicTokens.spaceXs, RungicTokens.spaceS, RungicTokens.spaceXs, 0),
           child: Text(homeTitle(s), style: t.text(RungicTokens.hero)),
         ),
-        if (!s.servicesBundled) ...[
+        if (!s.servicesBundled && !s.gateway.local) ...[
           const SizedBox(height: RungicTokens.spaceM),
           const RNotice('这个版本的助手没带本机服务，不能启动它们。', tone: RTone.negative),
         ],
@@ -84,8 +84,41 @@ class _HomePageState extends State<HomePage> {
         RListGroup(children: [_gatewayRow(context, s.gateway)]),
         const SizedBox(height: RungicTokens.spaceS),
         helperNote(gatewayNote(s.gateway)),
-        const RSectionLabel('配对连接：经网关连这台手机的设备', inset: RungicTokens.spaceXs),
+        RSectionLabel(s.gateway.local ? '配对连接：能连这台手机的设备' : '配对连接：经网关连这台手机的设备', inset: RungicTokens.spaceXs),
         RListGroup(children: _peerRows(context, s.pairing)),
+        // With the gateway on this phone the 本机服务 are its own: nothing to grant, start or stop here.
+        if (!s.gateway.local) ..._grantSection(context, s),
+        const RSectionLabel('基本权限', inset: RungicTokens.spaceXs),
+        RListGroup(children: [
+          RListRow(
+            title: '通知',
+            subtitle: [
+              s.gateway.local
+                  ? '有设备要配对时，6 位数字弹在通知里'
+                  : s.notifications ? '配对码填在助手的通知里；本机服务的状态也在通知栏里' : '配对码要填在助手的通知里；本机服务的状态也在通知栏里',
+              if (s.notifications) '要关掉：系统设置 › 应用 › Rungic 助手 › 通知',
+            ].join('\n'),
+            subtitleMaxLines: 3,
+            dot: s.notifications ? RDot.positive : RDot.none,
+            trailing: s.notifications ? null : (_) => RPillButton(label: '开启', compact: true, onPressed: native.requestNotifications),
+          ),
+          RListRow(
+            title: '应用自启',
+            subtitle: '开机后助手自己运行，手机重启后才能${s.gateway.local ? '弹出配对数字' : '自己启动本机服务'}\n'
+                '${s.background?.autostart ?? '助手看不到它开没开：moto 在 设置 › 应用 › 应用运行 › 应用自启；OPPO、小米、vivo 等叫「自启动」'}',
+            subtitleMaxLines: 6,
+            trailing: (_) => RPillButton(label: '去系统设置', compact: true, onPressed: native.openAutostart),
+          ),
+        ]),
+        const SizedBox(height: RungicTokens.spaceS),
+        helperNote('「去系统设置」打开助手的应用信息页；应用自启的开关在厂商自己的设置里。'),
+        ..._backgroundSection(s),
+      ])),
+    ]));
+  }
+
+  /// 「授权方式」 with the 本机服务, what is wrong with them, and 停止's question.
+  List<Widget> _grantSection(BuildContext context, HelperStatus s) => [
         const RSectionLabel('授权方式', inset: RungicTokens.spaceXs),
         RListGroup(children: [
           RListRow(title: '启动方式', value: startModeLabel(s.startMode), accessory: RAccessory.chevron, onTap: _pickStartMode),
@@ -130,48 +163,25 @@ class _HomePageState extends State<HomePage> {
             ]),
           ),
         ],
-        const RSectionLabel('基本权限', inset: RungicTokens.spaceXs),
-        RListGroup(children: [
-          RListRow(
-            title: '通知',
-            subtitle: s.notifications
-                ? '配对码填在助手的通知里；本机服务的状态也在通知栏里\n要关掉：系统设置 › 应用 › Rungic 助手 › 通知'
-                : '配对码要填在助手的通知里；本机服务的状态也在通知栏里',
-            subtitleMaxLines: 3,
-            dot: s.notifications ? RDot.positive : RDot.none,
-            trailing: s.notifications ? null : (_) => RPillButton(label: '开启', compact: true, onPressed: native.requestNotifications),
-          ),
-          RListRow(
-            title: '应用自启',
-            subtitle: '开机后助手自己运行，手机重启后才能自己启动本机服务\n'
-                '${s.background?.autostart ?? '助手看不到它开没开：moto 在 设置 › 应用 › 应用运行 › 应用自启；OPPO、小米、vivo 等叫「自启动」'}',
-            subtitleMaxLines: 6,
-            trailing: (_) => RPillButton(label: '去系统设置', compact: true, onPressed: native.openAutostart),
-          ),
-        ]),
-        const SizedBox(height: RungicTokens.spaceS),
-        helperNote('「去系统设置」打开助手的应用信息页；应用自启的开关在厂商自己的设置里。'),
-        ..._backgroundSection(s),
-      ])),
-    ]));
-  }
+      ];
 
   /// What stands in the way of the 网关连接 staying up off screen, with the one page that changes it.
   /// Not while the gateway wants 登记 again: nothing is kept up then, and its own notice says what to do.
   Widget? _backgroundNotice(HelperStatus s) {
     final b = s.background;
     final g = s.gateway;
+    final lost = g.local ? '有设备要配对时就弹不出数字' : '电脑收不到来电和短信';
     if (b == null || !g.configured || g.phase == GatewayPhase.mismatch || g.phase == GatewayPhase.notRecognized) return null;
     if (b.restricted) {
       return RNotice(
-        '手机限制了助手在后台运行：一离开这一页，网关连接就会断，电脑收不到来电和短信。去设置里点电池那一项，允许后台使用。',
+        '手机限制了助手在后台运行：一离开这一页，网关连接就会断，$lost。去设置里点电池那一项，允许后台使用。',
         tone: RTone.attention,
         action: RPillButton(label: '去设置', compact: true, onPressed: native.openAppSettings),
       );
     }
     if (b.batteryExempt) return null;
     return RNotice(
-      '屏幕关上一阵后，手机可能断开网关连接，电脑就收不到来电和短信。允许助手不受电池优化限制，可以避免。',
+      '屏幕关上一阵后，手机可能断开网关连接，${g.local ? lost : '电脑就收不到来电和短信'}。允许助手不受电池优化限制，可以避免。',
       action: RPillButton(label: '允许', compact: true, onPressed: native.requestBatteryExemption),
     );
   }
@@ -181,6 +191,7 @@ class _HomePageState extends State<HomePage> {
   List<Widget> _backgroundSection(HelperStatus s) {
     final b = s.background;
     if (b == null || !s.gateway.configured) return const [];
+    final local = s.gateway.local;
     return [
       const RSectionLabel('后台运行', inset: RungicTokens.spaceXs),
       RListGroup(children: [
@@ -197,7 +208,9 @@ class _HomePageState extends State<HomePage> {
         else
           RListRow(
             title: '不受电池优化限制',
-            subtitle: b.batteryExempt ? '助手不在屏幕上时也连着网关，来电和短信马上到电脑' : '没有允许时，屏幕关上一阵后手机可能断开网关连接，电脑收不到来电和短信',
+            subtitle: b.batteryExempt
+                ? '助手不在屏幕上时也连着网关，${local ? '有设备要配对就弹出数字' : '来电和短信马上到电脑'}'
+                : '没有允许时，屏幕关上一阵后手机可能断开网关连接，${local ? '有设备要配对时弹不出数字' : '电脑收不到来电和短信'}',
             subtitleMaxLines: 3,
             value: b.batteryExempt ? '已允许' : '去设置',
             dot: b.batteryExempt ? RDot.positive : RDot.none,
@@ -211,6 +224,14 @@ class _HomePageState extends State<HomePage> {
   /// The 网关 row (design §2.2): 没填 / 连着 / 正在连 / 连不上 / 身份对不上 / 不认.
   RListRow _gatewayRow(BuildContext context, GatewayStatus g) {
     final model = widget.model;
+    if (!g.configured && g.local) {
+      return RListRow(
+        title: localGateway,
+        subtitle: '还没登记 · 登记一次以后，有设备要配对，助手自己弹出数字',
+        subtitleMaxLines: 2,
+        trailing: (_) => RPillButton(label: '登记', compact: true, onPressed: () => openGatewaySetup(context, model)),
+      );
+    }
     if (!g.configured) {
       return RListRow(
         title: '网关',
@@ -220,21 +241,23 @@ class _HomePageState extends State<HomePage> {
       );
     }
     final now = model.now();
-    final address = g.address ?? '';
-    final gw = gatewayHost(g);
+    final gw = g.local ? localGateway : gatewayHost(g);
+    // "192.0.2.5 · 连着"; the gateway on this phone goes without its address.
+    String line(List<String> parts) => [if (!g.local) g.address ?? '', ...parts].join(' · ');
     void open() => openGatewayPage(context, model);
     Widget again(_) => RPillButton(label: '重新登记', compact: true, onPressed: () => openGatewaySetup(context, model, again: true));
     return switch (g.phase) {
       GatewayPhase.connected => RListRow(
         title: gw,
-        subtitle: '$address · ${viaPhrase(g.via)} · 连着',
+        subtitle: line([if (!g.local) viaPhrase(g.via), '连着']),
         dot: RDot.positive,
         accessory: RAccessory.chevron,
         onTap: open,
       ),
       GatewayPhase.mismatch => RListRow(
         title: gw,
-        subtitle: '$address · 身份对不上\n这个地址上的网关不是登记过的 $gw：$gw 重装过网关就点「重新登记」，不清楚就先别连',
+        subtitle: '${line(['身份对不上'])}\n${g.local ? problemShort(const GatewayProblem('mismatch'), g)
+            : '这个地址上的网关不是登记过的 $gw：$gw 重装过网关就点「重新登记」，不清楚就先别连'}',
         subtitleMaxLines: 4,
         dot: RDot.negative,
         onTap: open,
@@ -242,7 +265,8 @@ class _HomePageState extends State<HomePage> {
       ),
       GatewayPhase.notRecognized => RListRow(
         title: gw,
-        subtitle: '$address · $gw 不认这台手机了\n在 $gw 上移除过：要用就重新登记',
+        subtitle: g.local ? problemShort(const GatewayProblem('not_recognized'), g)
+            : '${line(['$gw 不认这台手机了'])}\n在 $gw 上移除过：要用就重新登记',
         subtitleMaxLines: 3,
         dot: RDot.negative,
         onTap: open,
@@ -251,7 +275,7 @@ class _HomePageState extends State<HomePage> {
       GatewayPhase.retrying => RListRow(
         title: gw,
         subtitle: [
-          [address, if (g.since != null) '断开 ${lasted(g.since!, now)}', '正在重试'].join(' · '),
+          line([if (g.since != null) '断开 ${lasted(g.since!, now)}', '正在重试']),
           if (g.problem != null) problemShort(g.problem!, g),
         ].join('\n'),
         subtitleMaxLines: 3,
@@ -262,7 +286,7 @@ class _HomePageState extends State<HomePage> {
       ),
       _ => RListRow(
         title: gw,
-        subtitle: [address, if (g.since != null) '断开 ${lasted(g.since!, now)}', '正在连…'].join(' · '),
+        subtitle: line([if (g.since != null) '断开 ${lasted(g.since!, now)}', '正在连…']),
         subtitleMaxLines: 2,
         onTap: open,
         trailing: (_) => const RBusyRing(),
@@ -282,14 +306,14 @@ class _HomePageState extends State<HomePage> {
           title: peer.name,
           subtitle: p.available
               ? [?peer.lastPath, peer.online ? '在线' : '不在线', if (peer.grants.isNotEmpty) peer.grants.map(grantWord).join('、')].join(' · ')
-              : '连着 $gw · 这台手机连不上 $gw，它收不到来电和短信',
+              : p.local ? '助手连不上网关，看不到它在不在线' : '连着 $gw · 这台手机连不上 $gw，它收不到来电和短信',
           subtitleMaxLines: 2,
           dot: p.available && peer.online ? RDot.positive : RDot.none,
           trailing: (_) => RPillButton(label: '移除', compact: true, negative: true,
               onPressed: p.available ? () => model.native.pairForget(peer.id) : null),
         ),
       switch (p) {
-        _ when !p.available => const RListRow(title: '配对新设备', subtitle: '要先连上网关', enabled: false),
+        _ when !p.available => RListRow(title: '配对新设备', subtitle: p.local && !p.configured ? '要先登记' : '要先连上网关', enabled: false),
         _ when p.paused => RListRow(
           title: '配对新设备',
           subtitle: pausedLine(p, model.now()),
@@ -421,10 +445,18 @@ String wiredSilentText(HelperStatus s, DateTime now) {
 
 /// The page's title (Kevin 2026-12-23): no gateway, or the 网关连接 up → the 本机服务's title as
 /// before; a gateway registered and not connected → that first. Connected, but Android restricts the
-/// helper in the background: not 「都开好了」, since the connection drops off screen.
+/// helper in the background: not 「都开好了」, since the connection drops off screen. The gateway on this
+/// phone: whether pairing requests show up here, the one thing the helper is for there.
 String homeTitle(HelperStatus s) {
   final g = s.gateway;
-  if (g.configured && g.connected && s.running && (s.background?.restricted ?? false)) return '后台运行被限制了';
+  final restricted = s.background?.restricted ?? false;
+  if (g.local && !g.configured) return '登记后就能配对';
+  if (g.local && g.connected) {
+    if (!s.notifications) return '还没开通知';
+    if (restricted) return '后台运行被限制了';
+    return s.pairing.paused ? '配对暂停了' : '随时能配对';
+  }
+  if (g.configured && g.connected && s.running && restricted) return '后台运行被限制了';
   if (!g.configured || g.connected) return servicesTitle(s);
   return switch (g.phase) {
     GatewayPhase.mismatch => '网关身份对不上',
@@ -441,6 +473,11 @@ bool gatewayDown(GatewayStatus g) =>
 /// The orange notice while the 网关连接 is down (design PNG 1, third phone).
 String? gatewayNotice(GatewayStatus g) {
   if (!gatewayDown(g)) return null;
+  if (g.local) {
+    return g.phase == GatewayPhase.retrying
+        ? '有设备要配对时弹不出数字：助手连不上这台手机上的网关，连上就自己恢复。'
+        : '有设备要配对时弹不出数字：助手没有再连这台手机上的网关。在「网关」一行点「重新登记」。';
+  }
   final gw = gatewayHost(g);
   if (g.phase != GatewayPhase.retrying) return '电话、短信、通话声音都到不了电脑：这台手机没有再连 $gw。在「网关」一行点「重新登记」。';
   return '电话、短信、通话声音都到不了电脑：这台手机连不上 $gw。连回能到 $gw 的 Wi-Fi，或者插回 $gw，就会自己连上。';
@@ -448,6 +485,7 @@ String? gatewayNotice(GatewayStatus g) {
 
 /// The note under the 网关 group.
 String gatewayNote(GatewayStatus g) {
+  if (g.local) return localNote;
   if (!g.configured) return '网关是一直开着的 Linux 主机上的一个程序。在那台主机上装好网关，它会打出这里要填的地址。';
   final gw = gatewayHost(g);
   return '电脑和手机上的 Rungic Link 都连 $gw；这台手机往 $gw 拨出去，本机服务只经这条连接。插在 $gw 上时走数据线。';

@@ -62,6 +62,8 @@
     <string name="gateway_line">%1$s: %2$s</string>
     <string name="gateway_connected_wifi">Connected · over Wi-Fi</string>
     <string name="gateway_connected_usb">Connected · over the cable</string>
+    <string name="gateway_connected_here">Connected</string>
+    <string name="this_phone">this phone</string>
     <string name="gateway_connecting">Connecting…</string>
     <string name="gateway_retrying">Cannot connect, retrying</string>
     <string name="gateway_mismatch">Identity mismatch: the gateway at this address is not the registered one; not connecting</string>
@@ -69,6 +71,7 @@
     <!-- A Rungic Link computer asks to pair through the gateway (PairingPrompt). -->
     <string name="channel_pair_request">Pair a new device</string>
     <string name="pair_request_title">\"%1$s\" wants to reach this phone through %2$s</string>
+    <string name="pair_request_title_here">\"%1$s\" wants to connect to this phone</string>
     <string name="pair_request_text">Code %1$s: if \"%2$s\" shows the same, open this and tap Match</string>
     <string name="pair_request_accepted">Code %1$s: you tapped Match, waiting for \"%2$s\"</string>
     <string name="pair_request_someone">A computer</string>

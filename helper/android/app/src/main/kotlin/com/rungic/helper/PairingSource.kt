@@ -13,6 +13,9 @@ interface PairingSource {
     /** A gateway is set up (else the 配对连接 group says to fill one in). */
     fun configured(context: Context): Boolean
 
+    /** The gateway is on this phone itself: Rungic Link reaches the phone directly, through no other host. */
+    fun local(context: Context): Boolean
+
     /** Pairing can happen now: the gateway is reachable. */
     val available: Boolean
 
@@ -43,6 +46,7 @@ interface PairingSource {
 
     fun pairingMap(context: Context): Map<String, Any?> = desk.toMap() + mapOf(
         "configured" to configured(context),
+        "local" to local(context),
         "available" to available,
         "address" to address(context),
         "host" to host(context),

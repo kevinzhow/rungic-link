@@ -13,9 +13,11 @@ data class PhoneInfo(val name: String, val model: String, val helperVersion: Str
  * A registered gateway: what the helper keeps once the gateway said y (docs/129 §3.1 step 5). [name] is what
  * the gateway goes by in Rungic Link (since 登记 the phone's own name); [host] is the gateway host's
  * own short name ("host-a", info's and hello's `host`), the one the pages use; null from a gateway that
- * does not send it (the pages then say the address).
+ * does not send it (the pages then say the address). [confirmOnly]: the gateway on this phone itself
+ * (info's `role: confirm`, docs/123 §10a), which uses the helper only for 一致 / 不一致 and the 配对连接 list.
  */
-data class Registered(val address: GatewayAddress, val gatewayId: String, val name: String, val at: Long, val host: String? = null)
+data class Registered(val address: GatewayAddress, val gatewayId: String, val name: String, val at: Long, val host: String? = null,
+                      val confirmOnly: Boolean = false)
 
 /**
  * The name the pages give the gateway: the host's own name from hello or info ("host-a"), else
@@ -47,6 +49,7 @@ class GatewayRegistration(
         /** The gateway host's name from info ("host-a"); null from an older gateway. */
         val gatewayHost: String?,
         val code: String,
+        val confirmOnly: Boolean,
     ) {
         /** The gateway said y: the registered gateway (to keep). Throws Declined when it said N or did not answer. */
         fun confirm(now: Long = System.currentTimeMillis()): Registered {
@@ -55,7 +58,7 @@ class GatewayRegistration(
                 channel.write(requestFrame(4, "register.confirm"))
                 val answer = answer(channel, 4)
                 val name = answer.stringOrNull("name") ?: gatewayName
-                return Registered(address, gatewayId, name, now, gatewayHost)
+                return Registered(address, gatewayId, name, now, gatewayHost, confirmOnly)
             } catch (e: SocketTimeoutException) {
                 throw GatewayException(Problem.Declined, e)
             } finally {
@@ -82,6 +85,25 @@ class GatewayRegistration(
         throw failure ?: GatewayException(Problem.NoAnswer(address.host))
     }
 
+    /** A gateway that wants the helper of its own phone to confirm pairings listens at [address]. Asks only
+     * `info`, within a few seconds. */
+    fun isHere(address: GatewayAddress = GatewayAddress.HERE): Boolean = try {
+        val connection = tls.connect(routes(address).last(), ALPN_PAIR, pinned = null, LOOK_CONNECT_MS, LOOK_ANSWER_MS)
+        val channel = LineChannel(connection.socket)
+        try {
+            channel.socket.soTimeout = LOOK_ANSWER_MS
+            channel.write(requestFrame(1, "info"))
+            val info = answer(channel, 1)
+            info.optString("product") == PRODUCT && confirmOnly(info)
+        } finally {
+            channel.close()
+        }
+    } catch (e: Exception) {
+        false
+    }
+
+    private fun confirmOnly(info: JSONObject) = info.stringOrNull("role") == "confirm"
+
     private fun exchange(connection: TlsConnection, address: GatewayAddress): Pending {
         val channel = LineChannel(connection.socket)
         try {
@@ -91,6 +113,8 @@ class GatewayRegistration(
             if (info.optString("product") != PRODUCT) throw GatewayException(Problem.NotPhoneGateway(connection.route.host, connection.route.port))
             // The id the gateway claims is the certificate TLS saw; anything else is not this gateway.
             if (info.optString("gatewayId").lowercase() != connection.gatewayId) throw GatewayException(Problem.Mismatch)
+            // Another phone's own gateway: its helper confirms there, not this one.
+            if (confirmOnly(info) && !address.loopback) throw GatewayException(Problem.NotPhoneGateway(address.host, address.port))
             val gatewayName = info.stringOrNull("name") ?: address.host
             val gatewayHost = info.stringOrNull("host")
             val nH = ByteArray(32).also(random::nextBytes)
@@ -104,7 +128,8 @@ class GatewayRegistration(
             channel.write(requestFrame(3, "register.reveal", mapOf("nonce" to nH.toHex())))
             answer(channel, 3)
             val code = registerCode(connection.gatewayId.hexBytes(), identity.id.hexBytes(), nG, nH)
-            return Pending(channel, address, connection.route.via, connection.gatewayId, gatewayName, gatewayHost, code)
+            return Pending(channel, address, connection.route.via, connection.gatewayId, gatewayName, gatewayHost, code,
+                confirmOnly(info))
         } catch (e: Exception) {
             channel.close()
             throw when (e) {
@@ -125,6 +150,8 @@ class GatewayRegistration(
     companion object {
         const val PRODUCT = "rungic-gateway"
         const val STEP_TIMEOUT_MS = 15_000
+        const val LOOK_CONNECT_MS = 1_000
+        const val LOOK_ANSWER_MS = 2_000
         /** The gateway waits up to 120 s from register.begin for its y/N. */
         const val CONFIRM_TIMEOUT_MS = 130_000
 

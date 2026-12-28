@@ -56,7 +56,7 @@
 
 帧格式同 §5（每行一个 JSON）。电脑是发起方。配对过程中电脑接受任意服务端证书，但记下其 `id`；电脑在 `pair.begin` 里附上自己证书的 DER，手机由此得到电脑的 `id`。电脑此时并未证明持有私钥，但之后的每条连接都要用该证书完成 TLS 客户端认证，中间人换掉证书会让 6 位数字对不上，原样转发则之后无法冒充。
 
-1. 电脑 → `{"id":1,"op":"info"}`；手机 → `{"id":1,"ok":true,"v":1,"product":"rungic-link","name":"G100","phoneId":"<id>","pairing":true}`。`pairing` 表示手机此刻是否在“连接电脑”界面。只探测时到此关闭。
+1. 电脑 → `{"id":1,"op":"info"}`；手机 → `{"id":1,"ok":true,"v":1,"product":"rungic-link","name":"G100","phoneId":"<id>","pairing":true}`。`pairing` 表示手机此刻是否收配对：在“连接电脑”界面，或 Rungic 助手连着（§10a）。只探测时到此关闭。
 2. 电脑生成 32 字节随机数 `nM`，发 `{"id":2,"op":"pair.begin","name":"Kevin 的 MacBook","platform":"macos","cert":"<base64 证书 DER>","commit":"<hex SHA-256(nM)>"}`。手机不在“连接电脑”界面时回 `code: not_pairing`。
 3. 手机生成 32 字节随机数 `nP`，回 `{"id":2,"ok":true,"nonce":"<hex nP>"}`。
 4. 电脑发 `{"id":3,"op":"pair.reveal","nonce":"<hex nM>"}`。手机核对 `SHA-256(nM)` 等于第 2 步的 `commit`，不等则回 `code: bad_commit` 并结束。
@@ -188,7 +188,7 @@ RemoteSurface 的可选 UDP 视频在这条路上不可用，v1 只走 TCP。
 
 - 只有设了环境变量 `RUNGIC_PHONE_LINK`（登记的手机所在的目录，里面是 `phone.json`，0600）时网关才进网关模式：`gateway.from_settings` 这时才载入 `phone_link.py`，并多提供三个 ALPN：`rl-phone-pair/1`、`rl-phone/1`、`rl-phone-data/1`。
 - 同时要设 `RUNGIC_SERVICES_LINK`（网关运行目录里的 unix socket，手机上的本机服务经它走）和 `RUNGIC_SERVICES_TOKEN_FILE`（手机交来的服务令牌，0600，不进日志）。缺一个时网关不启动。
-- 设这些变量的是主机工具 `gateway/bin/rungic-gateway`（从 Rungic 拷来；`rungic-gateway serve`）。手机上的网关（`gateway/systemd/rungic-link.service`）不设它们：不载入这个模块，不提供这三个 ALPN，和以前一样。
+- 设这些变量的是主机工具 `gateway/bin/rungic-gateway`（从 Rungic 拷来；`rungic-gateway serve`）。手机上的网关（`gateway/systemd/rungic-link.service`）不设它们；它设的是另一个变量，助手在那里只管确认配对（§10a）。
 - 网关和手机助手之间的链路（三个 rl-phone ALPN：登记、控制连接、数据连接）由 Rungic 的网关模式设计文档（[Rungic docs/129](https://github.com/kevinzhow/Rungic/blob/main/docs/129-gateway-mode.md)）规定，本篇不重复。
 
 ### `phoneLink` 与 `phone.link`
@@ -240,6 +240,19 @@ RemoteSurface 的可选 UDP 视频在这条路上不可用，v1 只走 TCP。
 - `gateway/tests/test_rungic_link.py`：能力与屏、数据线与画面尺寸、电脑离开时立即结束配对。`app/test/gateway_mode_test.dart`：状态行与断开提示、不带 `phoneLink` 的网关照旧、`phoneLink` 的宽松读法。
 - `rungic-gateway` 自己的测试在 `gateway/tests/test_rungic_gateway.py`（从 Rungic 拷来）。
 - 本篇不记网关模式的实机验收：没写明验过的，不能据本篇宣称可用。
+
+## 10a. 手机上的网关：助手确认配对
+
+2026-12-28。有 root 的手机（G100）自己跑网关，配对原来只能先打开“连接电脑”或用 `rungic-link pair`。装上同一个 Rungic 助手后，手机亮着、锁着都随时能配对：有设备请求，助手自己弹出 6 位数字和 一致 / 不一致。助手在这里**只**是确认的人和“配对连接”列表；短信、电话、桌面、Android 画面仍走网关自己的本机后端，助手在不在都一样。
+
+- **启用**：`RUNGIC_PHONE_CONFIRM=<目录>`（里面是 `phone.json`，格式同 §10），由 `gateway/systemd/rungic-link.service` 设。和 `RUNGIC_PHONE_LINK` 不能同时设。在 `~/.config/rungic-link/environment` 里写一行空的 `RUNGIC_PHONE_CONFIRM=` 就关掉，和以前一样。
+- **和 §10 的不同**：只提供 `rl-phone-pair/1` 和 `rl-phone/1`，没有 `rl-phone-data/1`、服务 socket 和令牌（`token` 被拒）；`hello`、`device.status` 不带 `phoneLink`，也不推 `phone.link`；登记不改网关的名字。登记的 `info` 带 `role: "confirm"`（网关模式是 `"gateway"`）。
+- **登记（一次，不用终端）**：助手自己在 `127.0.0.1:47390` 找网关，不填地址。人先打开“连接电脑”，再在助手里点“登记”。“连接电脑”把它当一次没有能力可选的请求显示（名字“Rungic 助手”），两边数字一样，两边点“一致”。没人开着配对页时回 `not_pairing`。重装过的助手同样登记一次，顶替旧的。
+- **配对**：助手连着就一直开着，等 60 秒，连着 3 次没配上暂停 10 分钟（同 §10）。“连接电脑”或 `rungic-link pair` 开着时先由它们回答，照旧等 120 秒。助手没连着时和没装一样：`not_pairing`。
+- **别的应用**：手机上任何应用都到得了 `127.0.0.1`，组网转发进来的连接也从本机来，所以来源地址不算证明。登记要配对页开着并且人比过数字；`rl-phone/1` 要登记过的证书，私钥在助手自己的存储里；助手认登记时的网关证书，换了就停。剩下的：谁都能发起配对，把数字弹出来，或弄出那 10 分钟的暂停。
+- **助手一侧**：不走数据线、不带令牌、不拨数据连接，没有网络或换了网络都不重连；深度睡眠的时间不算“没有数据”（两头一起睡）；断了最多 15 秒重试一次。首页不出现授权方式和本机服务，免得去启动已经由 root 跑着的那些。别的手机上的助手填这台手机的地址，助手自己拒绝登记（`role`）。
+- **代码与测试**：`gateway/rungic_link/phone_link.py`（`confirm_only`、`PageRegistrar`）；`helper/` 的 `GatewayHub.lookHere`、`GatewayLink`（`Registered.confirmOnly`）和页面里的 `GatewayStatus.local`。`gateway/tests/test_phone_confirm.py`，`helper/test/this_phone_test.dart`，`ThisPhoneTest.kt`；`ThisPhoneInteropTest.kt` 对着真实网关跑（设 `RUNGIC_LINK_REPO=<本仓库>`）。
+- 实机还没验：G100 上从应用能不能到 `127.0.0.1:47390`、锁屏时弹出、重启后自己连回。
 
 ## 实现（第一片）
 

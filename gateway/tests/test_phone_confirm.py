@@ -82,13 +82,14 @@ def registered(root, paths, running, name='helper'):
     try:
         code, done = helper.register()
         assert done['ok'], done
+        assert wait_for(lambda: page.of('paired'))                   # told after the helper's own answer
     finally:
         page.close(running.gateway)
     return helper, code, page
 
 
 def connect(helper):
-    line, hello = helper.control(token_hash=None, dial=0)
+    line, hello = helper.control(via='local', token_hash=None, dial=0)
     assert hello['ok']
     return line, hello
 
@@ -200,6 +201,7 @@ def test_pairing_is_always_open_while_the_helper_is_connected_and_the_backends_s
 
         line, hello = connect(helper)
         assert hello['sendToken'] is False and hello['pairing'] == {'state': 'open'}
+        assert gateway.phone.store.phone['via'] == 'local'
         assert computer.info(running.where)['pairing'] is True
         confirm_on(helper, line, grants=['sms', 'calls', 'desktop'])
         paired = computer.pair(running.where, 'host-a', confirm=lambda code, info: True)

@@ -67,7 +67,7 @@ ALPNS = (ALPN_REGISTER, ALPN_PHONE, ALPN_DATA)
 LABEL = b'rungic-link-phone-v1'
 # The phone's 本机服务 by name (rungic_services.PORTS): the helper connects these and nothing else.
 SERVICES = ('com.rungic.calls.v1', 'com.rungic.device.v1', 'com.rungic.clipboard.v1', 'scrcpy_72756e67')
-VIA = ('wifi', 'usb')
+VIA = ('wifi', 'usb', 'local')         # local: the helper on this phone (confirm only)
 TOKEN = re.compile(r'[A-Za-z0-9_=-]{16,256}')
 REGISTER_WAIT_S = 300            # `install` and `pair-phone` wait this long for the phone
 PING_AFTER_S, DEAD_AFTER_S = 15.0, 45.0

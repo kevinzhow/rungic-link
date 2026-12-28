@@ -69,9 +69,9 @@ class _GatewaySetupPageState extends State<GatewaySetupPage> {
     super.dispose();
   }
 
-  void _connect() {
+  void _connect([String? address]) {
     setState(() => _asked = true);
-    native.gatewayRegister(_field.text);
+    native.gatewayRegister(address ?? _field.text);
   }
 
   @override
@@ -83,10 +83,27 @@ class _GatewaySetupPageState extends State<GatewaySetupPage> {
       return switch (r.state) {
         'code' || 'waiting' => _register(context, g, r),
         'done' => GatewayDetail(model: widget.model, justRegistered: true),
-        _ => _fill(context, g, r),
+        _ => g.local ? _here(context, g, r) : _fill(context, g, r),
       };
     },
   );
+
+  /// The gateway on this phone: no address; its side of 一致 is the phone's own 「连接电脑」 page.
+  Widget _here(BuildContext context, GatewayStatus g, GatewayRegistration r) {
+    final busy = r.state == 'connecting';
+    final error = r.state == 'failed' && r.problem != null ? problemText(r.problem!, g) : null;
+    return _frame(context, '登记到网关', [
+      _hero(context, '登记到$localGateway'),
+      const SizedBox(height: RungicTokens.spaceM),
+      const HelperStep(1, '打开「语音助手」，进 $pairPagePath', detail: '留在那一页'),
+      const HelperStep(2, '回到这里，点「登记」'),
+      const HelperStep(3, '两边的 6 位数字一样，就在两边都点「一致」', detail: '2 分钟内没点就作废，可以再来'),
+      const SizedBox(height: RungicTokens.spaceS),
+      if (error != null) helperNote(error, tone: RTone.negative) else helperNote('只要登记一次。以后有设备要配对，助手自己弹出数字，不用再打开「连接电脑」。'),
+      const SizedBox(height: RungicTokens.spaceL),
+      RPrimaryButton(label: busy ? '正在连…' : '登记', busy: busy, expand: true, onPressed: busy ? null : () => _connect(localAddress)),
+    ]);
+  }
 
   Widget _fill(BuildContext context, GatewayStatus g, GatewayRegistration r) {
     final busy = r.state == 'connecting';
@@ -118,22 +135,29 @@ class _GatewaySetupPageState extends State<GatewaySetupPage> {
     final t = RungicTheme.of(context);
     final gw = r.host ?? hostOnly(r.address ?? '网关');
     final waiting = r.state == 'waiting';
+    final local = g.local;
     return _frame(context, '登记到网关', [
       const SizedBox(height: RungicTokens.spaceXl),
-      Text('$gw 要当这台手机的网关', textAlign: TextAlign.center, style: t.text(RungicTokens.title)),
-      Text('${r.address ?? ''} · ${viaPhrase(r.via)}', textAlign: TextAlign.center, style: t.text(RungicTokens.label, color: t.colors.dim)),
+      Text(local ? '登记到$localGateway' : '$gw 要当这台手机的网关', textAlign: TextAlign.center, style: t.text(RungicTokens.title)),
+      if (!local)
+        Text('${r.address ?? ''} · ${viaPhrase(r.via)}', textAlign: TextAlign.center, style: t.text(RungicTokens.label, color: t.colors.dim)),
       const SizedBox(height: RungicTokens.space3xl),
       _digits(context, r.code ?? ''),
       const SizedBox(height: RungicTokens.space3xl),
-      Text('$gw 的命令行上也显示着 6 位数字。一样就点「一致」，再在 $gw 上输 y。', textAlign: TextAlign.center, style: t.text(RungicTokens.callout)),
+      Text(local ? '「连接电脑」页上也显示着 6 位数字。一样就在两边都点「一致」。' : '$gw 的命令行上也显示着 6 位数字。一样就点「一致」，再在 $gw 上输 y。',
+          textAlign: TextAlign.center, style: t.text(RungicTokens.callout)),
       const RSectionLabel('登记以后', inset: RungicTokens.spaceXs),
       RListGroup(children: [
-        _can(context, '$gw 经这条连接用本机服务', sub: '电话、通话声音、短信、取放文件、屏幕'),
-        _can(context, '电脑和手机上的 Rungic Link 能和 $gw 配对', sub: '每次配对都要在这台手机上点「一致」'),
+        if (local)
+          _can(context, '有设备要配对，助手自己弹出 6 位数字', sub: '每次配对都要在这台手机上点「一致」')
+        else ...[
+          _can(context, '$gw 经这条连接用本机服务', sub: '电话、通话声音、短信、取放文件、屏幕'),
+          _can(context, '电脑和手机上的 Rungic Link 能和 $gw 配对', sub: '每次配对都要在这台手机上点「一致」'),
+        ],
       ]),
       const SizedBox(height: RungicTokens.spaceXl),
       if (waiting)
-        RListGroup(children: [RListRow(title: '等 $gw 上输 y', subtitle: '这边已经点了「一致」', trailing: (_) => const RBusyRing())])
+        RListGroup(children: [RListRow(title: local ? '等「连接电脑」页上也点「一致」' : '等 $gw 上输 y', subtitle: '这边已经点了「一致」', trailing: (_) => const RBusyRing())])
       else ...[
         RPrimaryButton(label: '一致', expand: true, onPressed: native.gatewayConfirmRegister),
         const SizedBox(height: RungicTokens.spaceS),
@@ -189,14 +213,15 @@ class _GatewayDetailState extends State<GatewayDetail> {
     valueListenable: widget.model,
     builder: (context, s, _) {
       final g = s?.gateway ?? const GatewayStatus();
-      final gw = gatewayHost(g);
+      final local = g.local;
+      final gw = local ? '网关' : gatewayHost(g);
       final now = widget.model.now();
       final up = g.connected;
       final stuck = g.phase == GatewayPhase.mismatch || g.phase == GatewayPhase.notRecognized;
       final linkRow = switch (g.phase) {
         GatewayPhase.connected => RListRow(
           title: '连着',
-          subtitle: '${g.since == null ? '' : '${clock(g.since!, now)} 起 · '}每次连都核对 $gw 的身份（登记时比过数字）',
+          subtitle: '${g.since == null ? '' : '${clock(g.since!, now)} 起 · '}每次连都核对${local ? '网关' : ' $gw '}的身份（登记时比过数字）',
           subtitleMaxLines: 2,
           dot: RDot.positive,
         ),
@@ -218,19 +243,22 @@ class _GatewayDetailState extends State<GatewayDetail> {
         _ => '令牌还没核对',
       };
       return _frame(context, '网关', [
-        _hero(context, gw),
+        _hero(context, local ? localGateway : gw),
         const SizedBox(height: RungicTokens.spaceM),
         if (widget.justRegistered || up)
-          RNotice('登记好了：电脑和手机上的 Rungic Link 填 ${g.address ?? gw} 就能配对这台手机。', tone: RTone.positive)
+          RNotice(local ? '登记好了：有设备要配对这台手机时，这里自己弹出数字。'
+              : '登记好了：电脑和手机上的 Rungic Link 填 ${g.address ?? gw} 就能配对这台手机。', tone: RTone.positive)
         else if (g.problem != null && g.phase != GatewayPhase.connecting)
           RNotice(problemText(g.problem!, g), tone: stuck ? RTone.negative : RTone.attention,
               action: stuck ? RPillButton(label: '重新登记', compact: true, onPressed: () => openGatewaySetup(context, widget.model, again: true)) : null),
         const SizedBox(height: RungicTokens.spaceS),
         RListGroup(children: [
-          RListRow(title: '地址', value: g.addressFull ?? g.address ?? ''),
-          RListRow(title: '现在走', value: up ? viaWord(g.via) : '没连着', subtitle: '插在 $gw 上时自动走数据线'),
+          if (!local) ...[
+            RListRow(title: '地址', value: g.addressFull ?? g.address ?? ''),
+            RListRow(title: '现在走', value: up ? viaWord(g.via) : '没连着', subtitle: '插在 $gw 上时自动走数据线'),
+          ],
           linkRow,
-          RListRow(
+          if (!local) RListRow(
             title: '本机服务',
             subtitle: up ? '$gw 经这条连接用它们 · $token' : '$gw 现在用不了它们',
             subtitleMaxLines: 2,
@@ -238,7 +266,7 @@ class _GatewayDetailState extends State<GatewayDetail> {
           ),
         ]),
         const SizedBox(height: RungicTokens.spaceS),
-        helperNote('$gw 拿着这台手机的配对身份和本机服务的令牌：谁管着 $gw，谁就能用这台手机的电话、短信和屏幕。'),
+        helperNote(local ? localNote : '$gw 拿着这台手机的配对身份和本机服务的令牌：谁管着 $gw，谁就能用这台手机的电话、短信和屏幕。'),
         const SizedBox(height: RungicTokens.spaceXl),
         if (_ask == _Ask.change)
           RNotice('换一个网关：先让 $gw 忘掉这台手机（连得上时），再填新网关的地址、重新登记。$gw 上配对过的电脑也就连不上这台手机了。',
@@ -249,7 +277,8 @@ class _GatewayDetailState extends State<GatewayDetail> {
                 RPillButton(label: '取消', compact: true, onPressed: () => setState(() => _ask = _Ask.none)),
               ]))
         else if (_ask == _Ask.stop)
-          RNotice('停用网关模式：$gw 删掉这台手机的登记和本机服务的令牌（连得上时），助手不再往外拨，经 $gw 配对的电脑都连不上这台手机了。',
+          RNotice(local ? '停用以后，助手不再弹出配对数字；要配对就打开「语音助手」的「连接电脑」页。已配对的设备不受影响。'
+              : '停用网关模式：$gw 删掉这台手机的登记和本机服务的令牌（连得上时），助手不再往外拨，经 $gw 配对的电脑都连不上这台手机了。',
               tone: RTone.attention,
               action: Column(mainAxisSize: MainAxisSize.min, children: [
                 RPillButton(label: '停用', compact: true, negative: true, onPressed: g.leaving ? null : _stop),
@@ -257,10 +286,12 @@ class _GatewayDetailState extends State<GatewayDetail> {
                 RPillButton(label: '取消', compact: true, onPressed: () => setState(() => _ask = _Ask.none)),
               ]))
         else ...[
-          Align(alignment: Alignment.centerLeft, child: RSecondaryButton(label: '换一个网关…', onPressed: () => setState(() => _ask = _Ask.change))),
-          const SizedBox(height: RungicTokens.spaceS),
+          if (!local) ...[
+            Align(alignment: Alignment.centerLeft, child: RSecondaryButton(label: '换一个网关…', onPressed: () => setState(() => _ask = _Ask.change))),
+            const SizedBox(height: RungicTokens.spaceS),
+          ],
           Align(alignment: Alignment.centerLeft,
-              child: RSecondaryButton(label: '停用网关模式…', negative: true, onPressed: () => setState(() => _ask = _Ask.stop))),
+              child: RSecondaryButton(label: local ? '停用助手配对…' : '停用网关模式…', negative: true, onPressed: () => setState(() => _ask = _Ask.stop))),
         ],
       ]);
     },

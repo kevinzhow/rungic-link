@@ -415,6 +415,8 @@ class GatewayRegistration {
 class GatewayStatus {
   const GatewayStatus({
     this.configured = false,
+    this.local = false,
+    this.looking = false,
     this.address,
     this.addressFull,
     this.host,
@@ -431,6 +433,13 @@ class GatewayStatus {
   /// A gateway is registered (网关模式 is on).
   final bool configured;
 
+  /// The gateway (registered, or found and still to be registered with) runs on this phone itself: the
+  /// helper only confirms pairings; the services are not its business (docs/123 §10a).
+  final bool local;
+
+  /// None registered, and whether there is one on this phone is not known yet (the first moment).
+  final bool looking;
+
   /// Without the default port ("192.0.2.5"), and with it.
   final String? address;
   final String? addressFull;
@@ -443,7 +452,7 @@ class GatewayStatus {
   final String? typed;
   final GatewayPhase phase;
 
-  /// 'wifi' or 'usb' while connected.
+  /// 'wifi', 'usb' or 'local' while connected.
   final String? via;
 
   /// Connected since, or disconnected since.
@@ -463,6 +472,8 @@ class GatewayStatus {
     final since = m['since'];
     return GatewayStatus(
       configured: m['configured'] == true,
+      local: m['local'] == true,
+      looking: m['looking'] == true,
       address: m['address'] as String?,
       addressFull: m['addressFull'] as String?,
       host: m['host'] as String?,
@@ -553,6 +564,7 @@ class PairingStatus {
   const PairingStatus({
     this.configured = false,
     this.available = false,
+    this.local = false,
     this.address,
     this.host,
     this.gate = PairGate.unknown,
@@ -568,7 +580,10 @@ class PairingStatus {
   /// It is reachable now: pairing can happen.
   final bool available;
 
-  /// What Rungic Link types to reach this phone ("192.0.2.5").
+  /// Rungic Link reaches this phone directly: its gateway is on the phone itself.
+  final bool local;
+
+  /// What Rungic Link types to reach this phone ("192.0.2.5"); null when not known.
   final String? address;
 
   /// Whose gateway that is, for the sentences ("host-a").
@@ -588,6 +603,7 @@ class PairingStatus {
     return PairingStatus(
       configured: m['configured'] == true,
       available: m['available'] == true,
+      local: m['local'] == true,
       address: m['address'] as String?,
       host: m['host'] as String?,
       gate: PairGate.values.firstWhere((g) => g.name == m['gate'], orElse: () => PairGate.unknown),

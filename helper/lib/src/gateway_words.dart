@@ -10,6 +10,18 @@ String gatewayHost(GatewayStatus g) => g.host ?? g.registration.host ?? switch (
   null => '网关主机',
 };
 
+/// The gateway on this phone itself (GatewayStatus.local), as its row and page are called.
+const localGateway = '这台手机上的网关';
+
+/// What the helper is for there.
+const localNote = '电脑和手机上的 Rungic Link 直接连这台手机。助手只管配对；电话、短信、屏幕和远程桌面不靠它，它没在运行时已配对的设备照样能用。';
+
+/// What GatewayHub.register is given for it.
+const localAddress = '127.0.0.1';
+
+/// Where the phone itself takes pairings, for its first 一致 and whenever the helper does not.
+const pairPagePath = '设置 › 电脑 › 连接电脑';
+
 /// 'wifi' / 'usb' as the pages say it.
 String viaWord(String? via) => via == 'usb' ? '数据线' : 'Wi-Fi';
 
@@ -18,6 +30,7 @@ String viaPhrase(String? via) => via == 'usb' ? '经数据线' : '经 Wi-Fi';
 
 /// The full sentence for the address page and 登记 (design §2.3's right column).
 String problemText(GatewayProblem p, GatewayStatus g, {String? typedHost}) {
+  if (g.local) return _localProblemText(p);
   final gw = gatewayHost(g);
   final host = p.host ?? typedHost ?? g.address ?? '这个地址';
   return switch (p.code) {
@@ -41,6 +54,7 @@ String problemText(GatewayProblem p, GatewayStatus g, {String? typedHost}) {
 
 /// The short reason under the 网关 row while it retries (design PNG 1, third phone).
 String problemShort(GatewayProblem p, GatewayStatus g) {
+  if (g.local) return _localProblemShort(p);
   final gw = gatewayHost(g);
   return switch (p.code) {
     'no_answer' => '等了 10 秒没回应：手机现在的网络到不了这个地址',
@@ -54,6 +68,28 @@ String problemShort(GatewayProblem p, GatewayStatus g) {
     _ => p.message ?? p.code,
   };
 }
+
+/// As [problemText], for the gateway on this phone.
+String _localProblemText(GatewayProblem p) => switch (p.code) {
+  'refused' || 'no_answer' => '这台手机上的网关没在运行：等 Rungic 开好再试。',
+  'not_phone_gateway' => '这台手机上的网关还不能用助手配对：更新 Rungic 后再试。',
+  'not_pairing' => '「连接电脑」页没开着：先在「语音助手」里打开 $pairPagePath，留在那一页，再回来点「登记」。',
+  'declined' => '没登记：两边数字不一样，或者有一边没点「一致」。再点「登记」重来。',
+  'busy' => '网关正忙：有设备正在配对，或者失败太多次了。过一会儿再试。',
+  'mismatch' => '这台手机上的网关不是登记过的那个：重装过 Rungic 就点「重新登记」，不清楚就先别连。',
+  'not_recognized' => '网关不认助手了：要用就重新登记。',
+  'lost' => '和网关的连接断了。',
+  _ => '没连上：${p.message ?? p.code}',
+};
+
+String _localProblemShort(GatewayProblem p) => switch (p.code) {
+  'refused' || 'no_answer' => '网关没在运行',
+  'not_phone_gateway' => '这个网关还不能用助手配对',
+  'mismatch' => '不是登记过的那个：重装过 Rungic 就点「重新登记」，不清楚就先别连',
+  'not_recognized' => '网关不认助手了：要用就重新登记',
+  'lost' => '连接断了',
+  _ => p.message ?? p.code,
+};
 
 /// "192.0.2.5" from "192.0.2.5:47390" (an IPv6 address keeps its brackets).
 String hostOnly(String address) {
